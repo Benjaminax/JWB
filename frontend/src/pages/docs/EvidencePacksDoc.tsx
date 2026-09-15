@@ -1,4 +1,6 @@
 import React from "react";
+import appleStoreLogo from "../../assets/logo/Apple store .png";
+import playStoreLogo from "../../assets/logo/play store.png";
 
 export function EvidencePacksDoc() {
   return (
@@ -56,7 +58,7 @@ export function EvidencePacksDoc() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6">
           <div className="bg-[#0d1117] border border-[#1e2a3a] rounded-xl p-5">
             <div className="text-white font-bold mb-3 flex items-center gap-2">
-              <span className="text-lg">🍎</span> Apple App Store
+              <img src={appleStoreLogo} alt="Apple App Store" className="w-5 h-5 object-contain" /> Apple App Store
             </div>
             <ul className="space-y-2 text-sm text-[#8b949e]">
               <li>• Health Records API usage declaration</li>
@@ -68,7 +70,7 @@ export function EvidencePacksDoc() {
           </div>
           <div className="bg-[#0d1117] border border-[#1e2a3a] rounded-xl p-5">
             <div className="text-white font-bold mb-3 flex items-center gap-2">
-              <span className="text-lg">🤖</span> Google Play Store
+              <img src={playStoreLogo} alt="Google Play Store" className="w-5 h-5 object-contain" /> Google Play Store
             </div>
             <ul className="space-y-2 text-sm text-[#8b949e]">
               <li>• Medical device software declaration</li>

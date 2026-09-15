@@ -6,6 +6,8 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import aiPic from "../assets/AI PIC.webp";
 import { AnimatedDeleteButton } from "../components/AnimatedDeleteButton";
+import appleStoreLogo from "../assets/logo/Apple store .png";
+import playStoreLogo from "../assets/logo/play store.png";
 import {
   LayoutDashboard, Inbox, Rocket, CheckSquare, Cpu, Library, BookOpen,
   Settings, Plus, Play, AlertCircle, CheckCircle2,
@@ -24,6 +26,10 @@ import { ScanTerminal, TerminalLine } from "../components/shared/ScanTerminal";
 import { CertBadge, scoreToCertLevel, type BadgeLevel } from "../components/ui";
 import { api } from "../lib/api";
 import GlassSurface from "../components/layout/GlassSurface";
+import { SparkAreaChart, SparkLineChart, SparkBarChart } from "../components/shared/SparkChart";
+import { BanterLoader } from "../components/shared/BanterLoader";
+import { DownloadButton } from "../components/shared/DownloadButton";
+import { ReviewButton } from "../components/shared/ReviewButton";
 import { EvaluationsHistory } from "./EvaluationsHistory";
 import { EvaluationStatus } from "./EvaluationStatus";
 import {
@@ -800,6 +806,8 @@ const INITIAL_MESSAGES: Array<{
     { id: 5, title: "Documentation updated", detail: "The HIPAA compliance playbook and evidence pack templates have been updated to reflect 2024 guidance.", time: "3 hrs ago", read: true, icon: BookOpen, color: "text-neutral-300", bg: "bg-white/5", type: "System" },
     { id: 6, title: "Approval required: App Store submission", detail: "Your App Store compliance report is pending team review before submission to Apple and Google Play.", time: "Yesterday", read: false, icon: Award, color: "text-rose-300", bg: "bg-rose-500/10", type: "Approval" },
     { id: 7, title: "Governance checklist available", detail: "A new operational readiness checklist has been added to your Library. Review it before your next audit cycle.", time: "Yesterday", read: true, icon: CheckSquare, color: "text-neutral-300", bg: "bg-white/5", type: "System" },
+    { id: 8, title: "Google Play Store Health Declaration", detail: "Google Play Console policy check passed for sensitive health permissions & medical disclaimer requirement.", time: "2 hrs ago", read: false, icon: Shield, color: "text-emerald-300", bg: "bg-emerald-500/10", type: "Compliance Alert" },
+    { id: 9, title: "Apple App Store Privacy Manifest", detail: "PrivacyInfo.xcprivacy file & HealthKit usage declaration validated for iOS submission.", time: "4 hrs ago", read: false, icon: Shield, color: "text-sky-300", bg: "bg-sky-500/10", type: "Compliance Alert" },
   ];
 
 const INITIAL_RELEASES: Array<{
@@ -997,6 +1005,106 @@ function MiniSparkline({ data, color }: { data: number[], color: string }) {
     <svg width={w} height={h} className="overflow-visible">
       <polyline points={pts} fill="none" stroke={color} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
+  );
+}
+
+function HistoricalTrendSparkline({
+  data,
+  color = "#10b981",
+  isDark = true,
+  height = 36,
+  width = 140
+}: {
+  data: number[];
+  color?: string;
+  isDark?: boolean;
+  height?: number;
+  width?: number;
+}) {
+  if (!data || data.length === 0) return null;
+  const safeData = data.length === 1 ? [data[0], data[0]] : data;
+  const minScore = Math.min(...safeData);
+  const maxScore = Math.max(...safeData);
+  const min = Math.max(0, minScore - 4);
+  const max = Math.min(100, maxScore + 4);
+  const range = max - min || 1;
+
+  const padX = 6;
+  const padY = 4;
+  const usableW = width - padX * 2;
+  const usableH = height - padY * 2;
+
+  const points = safeData.map((v, i) => {
+    const x = padX + (i / (safeData.length - 1)) * usableW;
+    const y = padY + usableH - ((v - min) / range) * usableH;
+    return { x, y, v };
+  });
+
+  let pathD = `M ${points[0].x} ${points[0].y}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const curr = points[i];
+    const next = points[i + 1];
+    const cp1x = curr.x + (next.x - curr.x) / 2;
+    const cp1y = curr.y;
+    const cp2x = curr.x + (next.x - curr.x) / 2;
+    const cp2y = next.y;
+    pathD += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${next.x} ${next.y}`;
+  }
+
+  const lastPt = points[points.length - 1];
+  const firstPt = points[0];
+  const areaD = `${pathD} L ${lastPt.x} ${height} L ${firstPt.x} ${height} Z`;
+
+  const delta = safeData.length >= 2 ? safeData[safeData.length - 1] - safeData[0] : 0;
+  const gradientId = "historical-sparkline-gradient";
+
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <div className="flex items-center gap-2.5">
+        <svg width={width} height={height} className="overflow-visible">
+          <defs>
+            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={color} stopOpacity={0.4} />
+              <stop offset="100%" stopColor={color} stopOpacity={0.0} />
+            </linearGradient>
+          </defs>
+
+          {/* Gradient Area */}
+          <path d={areaD} fill={`url(#${gradientId})`} />
+
+          {/* Smooth Curve */}
+          <path
+            d={pathD}
+            fill="none"
+            stroke={color}
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+
+          {/* End Dot Pulse */}
+          <circle cx={lastPt.x} cy={lastPt.y} r="5" fill={color} opacity="0.4" className="animate-ping" />
+          <circle cx={lastPt.x} cy={lastPt.y} r="3.5" fill={color} stroke={isDark ? "#090a0c" : "#ffffff"} strokeWidth="1.5" />
+        </svg>
+
+        {delta !== 0 && (
+          <span
+            className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full flex items-center gap-0.5 ${
+              delta > 0
+                ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
+                : "bg-rose-500/20 text-rose-400 border border-rose-500/30"
+            }`}
+          >
+            {delta > 0 ? `+${delta}%` : `${delta}%`}
+          </span>
+        )}
+      </div>
+      <div className="flex items-center gap-1.5 text-[9px] font-semibold uppercase tracking-wider" style={{ color: isDark ? "#9ca3af" : "#6b7280" }}>
+        <span>Scan History</span>
+        <span className="w-1 h-1 rounded-full bg-emerald-500 inline-block" />
+        <span>Trajectory</span>
+      </div>
+    </div>
   );
 }
 
@@ -1786,9 +1894,10 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
         }))
         : []);
       setNewEngineName(snapshot.newEngineName || "");
-      setIsScanning(Boolean(snapshot.isScanning));
-      setScanProgress(snapshot.scanProgress || { current: 0, total: 0, stage: '' });
-      setScanStartTime(snapshot.scanStartTime || null);
+      // Transient scanning state must NEVER be restored from session snapshot — always reset to idle
+      setIsScanning(false);
+      setScanProgress({ current: 0, total: 0, stage: '' });
+      setScanStartTime(null);
       setConnectedRepo(snapshot.connectedRepo || "");
       setRepoInputValue(snapshot.repoInputValue || "");
       setRepoMeta(snapshot.repoMeta || null);
@@ -1876,7 +1985,7 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
       repositoriesList,
       selectedRepo,
       repoTechStacks,
-      isScanning,
+      isScanning: false, // Never persist transient scanning loading state
       connectedRepo,
       repoInputValue,
       repoMeta: trimmedRepoMeta,
@@ -1888,8 +1997,8 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
       scanFileIssues: trimmedScanFileIssues,
       totalScanIssues,
       mobilePanels,
-      scanProgress,
-      scanStartTime,
+      scanProgress: { current: 0, total: 0, stage: '' },
+      scanStartTime: null,
       scanAbortController: null, // Don't persist abort controller
     };
 
@@ -2633,8 +2742,8 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
   // OVERVIEW
   // ===========================================================
   const renderOverview = () => (
-    <div className="flex flex-col xl:flex-row h-full animate-in fade-in duration-300 overflow-y-auto xl:overflow-hidden">
-      <div className="flex-none xl:flex-1 p-4 md:p-8 xl:overflow-y-auto custom-scrollbar">
+    <div className="flex flex-col xl:flex-row h-full animate-in fade-in duration-300 overflow-y-auto xl:overflow-hidden no-scrollbar">
+      <div className="flex-none xl:flex-1 p-4 md:p-8 xl:overflow-y-auto no-scrollbar">
 
         {/* Header */}
         <div className="flex flex-col md:flex-row items-start justify-between mb-8 gap-4">
@@ -2714,31 +2823,17 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
               )}
               {isScanning ? 'Scanning' : 'Scan'}
             </button>
-            <button
+            <DownloadButton
               onClick={generatePDFReport}
               disabled={!repoMeta || engines.length === 0}
-              className="px-3 py-2 disabled:opacity-50 text-sm font-medium rounded-lg flex items-center gap-2 transition-all"
-              style={{
-                backgroundColor: isDark ? "#ffffff" : "#000000",
-                color: isDark ? "#000000" : "#ffffff",
-              }}
-            >
-              <Download size={14} />
-              Export PDF
-            </button>
+              label="Export PDF"
+            />
 
             {(selectedRepo || connectedRepo) && (
-              <button
+              <ReviewButton
                 onClick={() => setActiveTab('submit-review')}
-                className="px-3 py-2 border text-sm font-medium rounded-lg flex items-center gap-2 transition-all"
-                style={{
-                  backgroundColor: isDark ? "rgba(255,255,255,0.05)" : "#f3f4f6",
-                  borderColor: isDark ? "rgba(255,255,255,0.1)" : "#e5e7eb",
-                  color: isDark ? "#ffffff" : "#000000",
-                }}
-              >
-                <Rocket size={14} /> Review
-              </button>
+                isDark={isDark}
+              />
             )}
           </div>
         </div>
@@ -2775,12 +2870,35 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
               <span className="text-5xl sm:text-6xl font-black leading-none" style={{ fontFamily: "var(--font-display)", color: isDark ? "#ffffff" : "#111827" }}>
                 {repoMeta ? `${repoMeta.overallScore}%` : '—%'}
               </span>
-              <div className="flex flex-col pb-2">
-                {repoMeta ? (
-                  <MiniSparkline data={[Math.max(0, repoMeta.overallScore - 8), repoMeta.overallScore]} color={isDark ? "#ffffff" : "#111827"} />
-                ) : (
-                  <div className="text-xs italic" style={{ color: isDark ? "#cbd5e1" : "#6b7280" }}>No score data</div>
-                )}
+              <div className="flex flex-col pb-1">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                  <SparkAreaChart
+                    data={[
+                      { month: "Jan 23", Performance: 4000, Benchmark: 3000 },
+                      { month: "Feb 23", Performance: 3000, Benchmark: 2000 },
+                      { month: "Mar 23", Performance: 2000, Benchmark: 1700 },
+                      { month: "Apr 23", Performance: 2780, Benchmark: 2500 },
+                      { month: "May 23", Performance: 1890, Benchmark: 1890 },
+                      { month: "Jun 23", Performance: 2390, Benchmark: 2000 },
+                      { month: "Jul 23", Performance: 3490, Benchmark: 3000 },
+                    ]}
+                    categories={["Performance", "Benchmark"]}
+                    index="month"
+                    colors={["#3b82f6", "#10b981"]}
+                    className="h-12 w-48"
+                    fill="gradient"
+                  />
+                  <div className="flex flex-col gap-0.5 text-[10px] font-semibold">
+                    <div className="flex items-center gap-1.5 text-blue-400">
+                      <span className="w-1.5 h-1.5 rounded-full bg-blue-500 inline-block" />
+                      <span>Performance</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-emerald-400">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
+                      <span>Benchmark</span>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
             <div
@@ -3062,10 +3180,10 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
             >
               <div className="font-semibold text-xs mb-1" style={{ color: isDark ? "#d1d5db" : "#374151" }}>Static Analysis Scope Boundaries & Manual Verification</div>
               <p className="mb-2">Static repo scanning cannot verify developer account settings or offline submission artifacts:</p>
-              <ul className="list-disc list-inside space-y-1 text-[11px]">
-                <li><strong className={isDark ? "text-gray-300" : "text-gray-700"}>APP-7 (Google Play Org Account):</strong> Requires Play Console verification (Organization Account setting).</li>
-                <li><strong className={isDark ? "text-gray-300" : "text-gray-700"}>APP-8 (Regulatory Clearance):</strong> FDA 510(k), CE mark, or MHRA documentation must be verified directly with legal/compliance.</li>
-                <li><strong className={isDark ? "text-gray-300" : "text-gray-700"}>APP-6 (Apple Regulated Medical Device):</strong> Declaration in App Store Connect required if targeting EEA, UK, or US.</li>
+              <ul className="list-inside space-y-1.5 text-[11px]">
+                <li className="flex items-center gap-1.5"><img src={playStoreLogo} alt="Google Play" className="w-4 h-4 object-contain inline-block shrink-0" /><strong className={isDark ? "text-gray-300" : "text-gray-700"}>APP-7 (Google Play Org Account):</strong> Requires Play Console verification (Organization Account setting).</li>
+                <li className="flex items-center gap-1.5 ml-5"><strong className={isDark ? "text-gray-300" : "text-gray-700"}>APP-8 (Regulatory Clearance):</strong> FDA 510(k), CE mark, or MHRA documentation must be verified directly with legal/compliance.</li>
+                <li className="flex items-center gap-1.5"><img src={appleStoreLogo} alt="Apple App Store" className="w-4 h-4 object-contain inline-block shrink-0" /><strong className={isDark ? "text-gray-300" : "text-gray-700"}>APP-6 (Apple Regulated Medical Device):</strong> Declaration in App Store Connect required if targeting EEA, UK, or US.</li>
               </ul>
             </div>
           </div>
@@ -3122,7 +3240,7 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
 
       {/* Right Panel */}
       <div
-        className="w-full xl:w-72 border-t xl:border-t-0 xl:border-l flex flex-col shrink-0"
+        className="w-full xl:w-72 border-t xl:border-t-0 xl:border-l flex flex-col shrink-0 no-scrollbar"
         style={{
           backgroundColor: isDark ? "#070709" : "#ffffff",
           borderColor: isDark ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.08)",
@@ -3151,7 +3269,7 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
           style={{
             backgroundColor: isDark ? "#070709" : "#ffffff",
           }}>
-          <div className="xl:flex-1 xl:overflow-y-auto p-3 space-y-2 custom-scrollbar">
+          <div className="xl:flex-1 xl:overflow-y-auto p-3 space-y-2 no-scrollbar">
             {scanHistory.length === 0 ? (
               <div className="text-center py-6">
                 <p className="text-xs" style={{ color: isDark ? "#9ca3af" : "#6b7280" }}>No scans yet</p>
@@ -4813,9 +4931,10 @@ sequenceDiagram
             </div>
           </div>
           <div className="flex gap-2">
-            <button onClick={handleDownload} className="px-4 py-2 bg-white/5 hover:bg-white/10 border border-white/10 text-white text-xs font-bold rounded-xl transition-colors flex items-center gap-2">
-              <Download size={14} /> Download
-            </button>
+            <DownloadButton
+              onClick={handleDownload}
+              label="Download"
+            />
           </div>
         </div>
         <div className="flex-1 p-8 overflow-y-auto bg-[#0a0a0c] flex justify-center">
@@ -5584,7 +5703,7 @@ export default CustomEngine;`}</code>
               />
             </div>
           </div>
-          <div className="flex-1 overflow-y-auto py-4 px-3 custom-scrollbar">
+          <div className="flex-1 overflow-y-auto py-4 px-3 no-scrollbar">
             {filteredKnowledgeSections.map(section => (
               <div key={section.group} className="mb-5">
                 <p className={`text-[9px] font-black uppercase tracking-[0.2em] px-3 mb-2 ${isDark ? 'text-neutral-500' : 'text-gray-500'}`}>{section.group}</p>
@@ -6927,41 +7046,37 @@ export default CustomEngine;`}</code>
         }}
       >
         {/* Brand Header */}
-        <div className="h-16 flex items-center justify-between shrink-0 px-4 border-b" style={{ borderColor: isDark ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.08)" }}>
-          {!sidebarCollapsed ? (
-            <>
-              <button
-                onClick={() => setActiveTab("overview")}
-                className="flex items-center gap-2 hover:opacity-90 transition-opacity bg-transparent"
-              >
-                <img src="/logo.svg" alt="JWB Core" className="w-7 h-7 object-contain drop-shadow-md bg-transparent" />
-                <span className="text-sm font-black tracking-tight ml-1" style={{ fontFamily: "var(--font-display)", letterSpacing: "-0.02em", color: isDark ? "#ffffff" : "#111827" }}>
-                  JWB CORE
-                </span>
-                <span className="text-[8px] font-bold px-1.5 py-0.5 rounded-md uppercase tracking-wider" style={{ backgroundColor: isDark ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.06)", color: isDark ? "#d1d5db" : "#6b7280" }}>v1.0</span>
-              </button>
-              <button
-                onClick={() => setSidebarCollapsed(true)}
-                className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${isDark ? 'hover:bg-white/10 text-neutral-300' : 'hover:bg-gray-100 text-gray-600'}`}
-              >
-                <Menu size={18} />
-              </button>
-            </>
-          ) : (
-            <div className="w-full flex justify-center">
-              <button
-                onClick={() => setSidebarCollapsed(false)}
-                className="w-10 h-10 rounded-xl flex items-center justify-center transition-all hover:scale-105 active:scale-95 bg-transparent"
-                title="Expand Sidebar"
-              >
-                <img src="/logo.svg" alt="JWB Core" className="w-8 h-8 object-contain drop-shadow-md bg-transparent" />
-              </button>
-            </div>
-          )}
+        <div className="h-16 flex items-center justify-between shrink-0 px-4 border-b transition-all duration-300" style={{ borderColor: isDark ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.08)" }}>
+          <div className={`flex items-center transition-all duration-300 overflow-hidden ${sidebarCollapsed ? 'w-0 opacity-0 pointer-events-none' : 'w-auto opacity-100'}`}>
+            <button
+              onClick={() => setActiveTab("overview")}
+              className="flex items-center gap-2 hover:opacity-90 transition-opacity bg-transparent whitespace-nowrap"
+            >
+              <img src="/logo.svg" alt="JWB Core" className="w-7 h-7 object-contain drop-shadow-md bg-transparent" />
+              <span className="text-sm font-black tracking-tight ml-1" style={{ fontFamily: "var(--font-display)", letterSpacing: "-0.02em", color: isDark ? "#ffffff" : "#111827" }}>
+                JWB CORE
+              </span>
+              <span className="text-[8px] font-bold px-1.5 py-0.5 rounded-md uppercase tracking-wider" style={{ backgroundColor: isDark ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.06)", color: isDark ? "#d1d5db" : "#6b7280" }}>v1.0</span>
+            </button>
+          </div>
+
+          <div className={`animated-hamburger-wrapper transition-all duration-300 ${sidebarCollapsed ? 'w-full flex justify-center' : ''} ${isDark ? 'text-white hover:text-white' : 'text-gray-700 hover:text-black'}`}>
+            <input
+              type="checkbox"
+              id="sidebar-checkbox"
+              checked={!sidebarCollapsed}
+              onChange={() => setSidebarCollapsed(!sidebarCollapsed)}
+            />
+            <label htmlFor="sidebar-checkbox" className="toggle" title={sidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}>
+              <div className="bar bar--top" />
+              <div className="bar bar--middle" />
+              <div className="bar bar--bottom" />
+            </label>
+          </div>
         </div>
 
         {/* Scrollable Navigation Sections */}
-        <div className="flex-1 overflow-y-auto py-5 px-3 flex flex-col gap-6 custom-scrollbar">
+        <div className="flex-1 overflow-y-auto py-5 px-3 flex flex-col gap-6 no-scrollbar">
           {/* Main Navigation Groups (GENERAL, BUILD, RESOURCES) */}
           {([
             {
@@ -7430,10 +7545,16 @@ export default CustomEngine;`}</code>
               </button>
               <button
                 onClick={() => setActiveTab("inbox")}
-                className={`w-8 h-8 rounded-xl flex items-center justify-center transition-colors relative ${activeTab === "inbox" ? (isDark ? "bg-white/10 text-white" : "bg-gray-200 text-gray-900") : (isDark ? "text-neutral-400 hover:text-[#f5f5f5] hover:bg-white/5" : "text-gray-600 hover:text-gray-900 hover:bg-gray-100")
+                className={`animated-bell-btn w-8 h-8 rounded-xl flex items-center justify-center transition-all relative ${activeTab === "inbox" ? (isDark ? "bg-white/10 text-white" : "bg-gray-200 text-gray-900") : (isDark ? "text-neutral-400 hover:text-[#f5f5f5] hover:bg-white/5" : "text-gray-600 hover:text-gray-900 hover:bg-gray-100")
                   }`}
+                title="Notifications"
               >
-                <Bell size={15} />
+                <svg viewBox="0 0 448 512" className="bell-icon w-3.5 h-3.5">
+                  <path
+                    fill="currentColor"
+                    d="M224 0c-17.7 0-32 14.3-32 32V49.9C119.5 61.4 64 124.2 64 200v33.4c0 45.4-15.5 89.5-43.8 124.9L5.3 377c-5.8 7.2-6.9 17.1-2.9 25.4S14.8 416 24 416H424c9.2 0 17.6-5.3 21.6-13.6s2.9-18.2-2.9-25.4l-14.9-18.6C399.5 322.9 384 278.8 384 233.4V200c0-75.8-55.5-138.6-128-150.1V32c0-17.7-14.3-32-32-32zm0 96h8c57.4 0 104 46.6 104 104v33.4c0 47.9 13.9 94.6 39.7 134.6H72.3C98.1 328 112 281.3 112 233.4V200c0-57.4 46.6-104 104-104h8zm64 352H224 160c0 17 6.7 33.3 18.7 45.3s28.3 18.7 45.3 18.7s33.3-6.7 45.3-18.7s18.7-28.3 18.7-45.3z"
+                  />
+                </svg>
                 {unreadInboxCount > 0 && <div className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#e53935]" />}
               </button>
               <button
@@ -7462,9 +7583,11 @@ export default CustomEngine;`}</code>
         {/* View Router */}
         <div className={`flex-1 overflow-auto ${!connectedRepo ? (isDark ? 'bg-black' : 'bg-[#f3f4f6]') : ''}`}>
           {!connectedRepo ? (
-            activeTab === "settings" ? renderSettings() : renderNoConnection()
+            <div key={activeTab} className="h-full w-full tab-view-transition">
+              {activeTab === "settings" ? renderSettings() : renderNoConnection()}
+            </div>
           ) : (
-            <>
+            <div key={activeTab} className="h-full w-full tab-view-transition">
               {activeTab === "overview" && renderOverview()}
               {activeTab === "engines" && renderEngines()}
               {activeTab === "engine-detail" && renderEngineDetail()}
@@ -7499,7 +7622,7 @@ export default CustomEngine;`}</code>
                   }}
                 />
               )}
-            </>
+            </div>
           )}
         </div>
       </div>
@@ -7580,6 +7703,26 @@ export default CustomEngine;`}</code>
             />
           </div>
         </div>
+      )}
+
+      {/* Banter Loader Page Overlay */}
+      {isScanning && (
+        <BanterLoader
+          isDark={isDark}
+          stage={scanProgress.stage || "Analyzing repository compliance & architecture..."}
+          current={scanProgress.current}
+          total={scanProgress.total}
+          onCancel={() => {
+            if (scanAbortController) {
+              try { scanAbortController.abort(); } catch {}
+            }
+            setIsScanning(false);
+            setScanProgress({ current: 0, total: 0, stage: '' });
+            setScanStartTime(null);
+            setScanAbortController(null);
+            showToast("Scan cancelled.");
+          }}
+        />
       )}
     </div>
   );

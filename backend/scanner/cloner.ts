@@ -1,6 +1,7 @@
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs/promises';
+import fsSync from 'fs';
 import path from 'path';
 import os from 'os';
 import crypto from 'crypto';
@@ -65,13 +66,35 @@ export function parseRepoInput(input: string): {
     throw new Error('Repository input contains illegal control characters.');
   }
 
-  // Detect local paths: starts with drive letter (Windows), /, ./, or ../
-  if (/^[A-Za-z]:[\\/]/.test(trimmed) || trimmed.startsWith('/') || trimmed.startsWith('./') || trimmed.startsWith('..')) {
+  // Detect local paths: starts with drive letter (Windows), /, ./, ../, dot ".", or existing directory path on disk
+  if (
+    trimmed === '.' ||
+    trimmed === '..' ||
+    /^[A-Za-z]:[\\/]/.test(trimmed) ||
+    trimmed.startsWith('/') ||
+    trimmed.startsWith('./') ||
+    trimmed.startsWith('../') ||
+    trimmed.startsWith('.\\') ||
+    trimmed.startsWith('..\\')
+  ) {
     const resolvedPath = path.resolve(trimmed);
     if (path.basename(resolvedPath).startsWith('-')) {
       throw new Error('Local directory path cannot start with a hyphen (-).');
     }
     return { type: 'local', path: resolvedPath };
+  }
+
+  // Check if input resolves directly to an existing local directory on disk
+  try {
+    const resolvedPath = path.resolve(trimmed);
+    if (fsSync.existsSync(resolvedPath) && fsSync.statSync(resolvedPath).isDirectory()) {
+      if (path.basename(resolvedPath).startsWith('-')) {
+        throw new Error('Local directory path cannot start with a hyphen (-).');
+      }
+      return { type: 'local', path: resolvedPath };
+    }
+  } catch {
+    // Ignore and proceed to GitHub URL validation
   }
 
   // Allowlist validation for GitHub repository inputs to prevent CLI flag injection in execFile

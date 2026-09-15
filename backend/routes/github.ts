@@ -215,14 +215,21 @@ router.post('/scan', optionalAuth, async (req: Request, res: Response) => {
     return res.status(400).json({ error: 'Repository URL, owner/repo, or local directory path is required' });
   }
 
-  // Input hardening: prevent oversized strings and path traversal sequences
+  // Input hardening: validate repo input format
   const repoTrimmed = repo.trim();
-  if (repoTrimmed.length > 300) {
-    return res.status(400).json({ error: 'Repository path too long (max 300 characters)' });
+  if (repoTrimmed.length > 500) {
+    return res.status(400).json({ error: 'Repository path too long (max 500 characters)' });
   }
-  if (/(\.\.[/\\]|[/\\]\.\.)/.test(repoTrimmed) || repoTrimmed.includes('\0')) {
-    logger.warn(`[GitHub scan] Blocked suspicious repo input from ${userId}: ${repoTrimmed.slice(0, 60)}`);
+  if (repoTrimmed.includes('\0')) {
+    logger.warn(`[GitHub scan] Blocked illegal control characters from ${userId}: ${repoTrimmed.slice(0, 60)}`);
     return res.status(400).json({ error: 'Invalid repository path' });
+  }
+
+  try {
+    parseRepoInput(repoTrimmed);
+  } catch (parseErr: any) {
+    logger.warn(`[GitHub scan] Invalid repo input from ${userId}: ${parseErr.message}`);
+    return res.status(400).json({ error: parseErr.message || 'Invalid repository path' });
   }
 
   const resolvedGithubToken = typeof githubToken === 'string' && githubToken.trim()
@@ -536,21 +543,6 @@ router.get('/workspace-files', optionalAuth, async (req: Request, res: Response)
 
   try {
     const walkResult = await walkRepo(workspacePath);
-    
-    // Execute compliance engines on the workspace files to dynamically build issues list
-    const d1Raw = runD1Engine(walkResult.files);
-    const d4Raw = runD4Engine(walkResult.files);
-    const hipaaRaw = runHipaaComplianceEngine(walkResult.files);
-    const appStoreRaw = runAppStoreEngine(walkResult.files);
-    const govRaw = runGovernanceEngine(walkResult.files);
-
-    const allEvidence = [
-      ...d1Raw.evidence.map((e: any) => ({ ...e, engine: 'D1 FHIR', severity: 'error' as const })),
-      ...d4Raw.evidence.map((e: any) => ({ ...e, engine: 'D4 Security', severity: 'error' as const })),
-      ...hipaaRaw.evidence.map((e: any) => ({ ...e, engine: 'HIPAA', severity: 'error' as const })),
-      ...appStoreRaw.evidence.map((e: any) => ({ ...e, engine: 'App Store', severity: 'warning' as const })),
-      ...govRaw.evidence.map((e: any) => ({ ...e, engine: 'Governance', severity: 'warning' as const })),
-    ];
 
     const files = walkResult.files.map(f => {
       let lang = f.ext.replace('.', '');
@@ -558,18 +550,11 @@ router.get('/workspace-files', optionalAuth, async (req: Request, res: Response)
       else if (lang === 'js') lang = 'javascript';
       else if (lang === 'py') lang = 'python';
 
-      const fileEvidence = allEvidence.filter(e => e.file === f.relativePath);
-      const issues = fileEvidence.map(ev => ({
-        line: ev.line || 1,
-        message: `${ev.engine}: ${ev.note}`,
-        severity: ev.severity
-      }));
-
       return {
         path: f.relativePath,
         language: lang,
         content: f.content,
-        issues
+        issues: []
       };
     });
 

@@ -139,7 +139,7 @@ export function CertBadge({
   const title = prefix ? `${prefix} ${c.label}` : c.label;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 ring-1 shadow-sm ${c.bg} ${c.text} ${c.ring} ${large ? "text-sm px-4 py-1.5" : "text-xs"}`}
+      className={`inline-flex items-center gap-1.5 rounded-none px-3 py-1 ring-1 shadow-sm ${c.bg} ${c.text} ${c.ring} ${large ? "text-sm px-4 py-1.5" : "text-xs"}`}
       style={{ fontFamily: "var(--font-display)", fontWeight: 700, letterSpacing: "0.04em" }}
     >
       {c.icon}

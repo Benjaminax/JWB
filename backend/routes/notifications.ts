@@ -24,7 +24,11 @@ const router = Router();
 // GET /api/notifications
 router.get('/', optionalAuth, async (req: any, res: any) => {
   try {
-    const userId = req.user?.id || req.user?.userId || 'anonymous';
+    const rawUser = req.user;
+    const userId = (rawUser && typeof rawUser === 'object' && (rawUser.id || rawUser.userId))
+      ? String(rawUser.id || rawUser.userId)
+      : 'anonymous';
+
     const notifications = notificationService.getUserNotifications(userId);
     return res.status(200).json({ notifications: Array.isArray(notifications) ? notifications : [] });
   } catch (error: any) {

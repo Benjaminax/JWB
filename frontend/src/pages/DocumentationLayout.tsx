@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from "react";
 import { ArrowLeft, Search, ChevronRight, FileText, ArrowUp, Clock, Zap } from "lucide-react";
 import { Command, CommandDialog, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem, CommandSeparator } from "../components/ui/command";
+import appleStoreLogo from "../assets/logo/Apple store .png";
+import playStoreLogo from "../assets/logo/play store.png";
 
 // Move inline style block out of component body to avoid re-injection on every render
 const SEARCH_HIGHLIGHT_STYLES = `
@@ -912,10 +914,9 @@ function EvidencePacksDoc({ onSectionClick, activeSection }: DocProps) {
           <div className="border border-[#eeeeee] rounded-xl p-6 hover:shadow-sm transition-shadow">
             <div className="flex items-center gap-3 mb-5">
               <img
-                src="https://cdn.brandfetch.io/apple.com/w/64/h/64?c=1id147t0MrnFsZ9YLdv"
-                alt="Apple"
+                src={appleStoreLogo}
+                alt="Apple App Store"
                 className="w-8 h-8 object-contain rounded-lg"
-                onError={(e) => { e.currentTarget.style.display = 'none'; }}
               />
               <div>
                 <div className="font-bold text-[#212121] text-sm">Apple App Store</div>
@@ -934,10 +935,9 @@ function EvidencePacksDoc({ onSectionClick, activeSection }: DocProps) {
           <div className="border border-[#eeeeee] rounded-xl p-6 hover:shadow-sm transition-shadow">
             <div className="flex items-center gap-3 mb-5">
               <img
-                src="https://cdn.brandfetch.io/google.com/w/64/h/64?c=1id147t0MrnFsZ9YLdv"
-                alt="Google"
+                src={playStoreLogo}
+                alt="Google Play Store"
                 className="w-8 h-8 object-contain rounded-lg"
-                onError={(e) => { e.currentTarget.style.display = 'none'; }}
               />
               <div>
                 <div className="font-bold text-[#212121] text-sm">Google Play Store</div>

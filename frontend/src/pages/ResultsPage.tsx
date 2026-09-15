@@ -4,6 +4,8 @@ import { Button, Card, ProgressBar, Toast, CircularProgress } from "../component
 import { AnimatedScoreReveal } from "../components/shared/AnimatedScoreReveal";
 import { ComplianceRadar } from "../components/shared/ComplianceRadar";
 import { DiffRemediation } from "../components/shared/DiffRemediation";
+import appleStoreLogo from "../assets/logo/Apple store .png";
+import playStoreLogo from "../assets/logo/play store.png";
 
 interface ResultsPageProps {
   onNavigate: (page: string) => void;
@@ -414,25 +416,31 @@ export function ResultsPage({ onNavigate, scanData }: ResultsPageProps) {
           
           {scanData?.appStoreReadiness?.platformReadiness && (
             <div className="flex gap-4 mb-5">
-              <div className="flex-1">
-                <span className="text-xs text-[#757575]">Apple App Store:</span>
-                <span className={`ml-2 px-2 py-1 rounded text-xs font-medium ${
-                  scanData.appStoreReadiness.platformReadiness.apple === 'ready' ? 'bg-[#10b981] text-white' :
-                  scanData.appStoreReadiness.platformReadiness.apple === 'advisory' ? 'bg-[#f59e0b] text-white' :
-                  'bg-[#ef4444] text-white'
-                }`}>
-                  {scanData.appStoreReadiness.platformReadiness.apple.toUpperCase()}
-                </span>
+              <div className="flex-1 flex items-center gap-2 bg-[#f9fafb] p-3 rounded-lg border border-[#eee]">
+                <img src={appleStoreLogo} alt="Apple App Store" className="w-6 h-6 object-contain shrink-0" />
+                <div>
+                  <span className="text-xs text-[#757575] block font-medium">Apple App Store</span>
+                  <span className={`inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold tracking-wider ${
+                    scanData.appStoreReadiness.platformReadiness.apple === 'ready' ? 'bg-[#10b981] text-white' :
+                    scanData.appStoreReadiness.platformReadiness.apple === 'advisory' ? 'bg-[#f59e0b] text-white' :
+                    'bg-[#ef4444] text-white'
+                  }`}>
+                    {scanData.appStoreReadiness.platformReadiness.apple.toUpperCase()}
+                  </span>
+                </div>
               </div>
-              <div className="flex-1">
-                <span className="text-xs text-[#757575]">Google Play Store:</span>
-                <span className={`ml-2 px-2 py-1 rounded text-xs font-medium ${
-                  scanData.appStoreReadiness.platformReadiness.google === 'ready' ? 'bg-[#10b981] text-white' :
-                  scanData.appStoreReadiness.platformReadiness.google === 'advisory' ? 'bg-[#f59e0b] text-white' :
-                  'bg-[#ef4444] text-white'
-                }`}>
-                  {scanData.appStoreReadiness.platformReadiness.google.toUpperCase()}
-                </span>
+              <div className="flex-1 flex items-center gap-2 bg-[#f9fafb] p-3 rounded-lg border border-[#eee]">
+                <img src={playStoreLogo} alt="Google Play Store" className="w-6 h-6 object-contain shrink-0" />
+                <div>
+                  <span className="text-xs text-[#757575] block font-medium">Google Play Store</span>
+                  <span className={`inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold tracking-wider ${
+                    scanData.appStoreReadiness.platformReadiness.google === 'ready' ? 'bg-[#10b981] text-white' :
+                    scanData.appStoreReadiness.platformReadiness.google === 'advisory' ? 'bg-[#f59e0b] text-white' :
+                    'bg-[#ef4444] text-white'
+                  }`}>
+                    {scanData.appStoreReadiness.platformReadiness.google.toUpperCase()}
+                  </span>
+                </div>
               </div>
             </div>
           )}

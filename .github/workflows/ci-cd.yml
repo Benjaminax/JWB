@@ -120,89 +120,17 @@ jobs:
           path: scan-results.json
           retention-days: 30
 
-  # Deployment Job (Staging)
-  deploy-staging:
-    runs-on: ubuntu-latest
-    needs: [test-and-build, security-scan, compliance-scan]
-    if: github.ref == 'refs/heads/develop'
-    
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-      
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22.x'
-          cache: 'npm'
-      
-      - name: Install dependencies
-        run: npm ci
-      
-      - name: Build frontend
-        run: npm run build
-      
-      - name: Deploy to Vercel (Staging)
-        uses: amondnet/vercel-action@v25
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
-          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
-          vercel-args: '--env=ENVIRONMENT=staging'
-          working-directory: ./frontend
-
-  # Deployment Job (Production)
-  deploy-production:
-    runs-on: ubuntu-latest
-    needs: [test-and-build, security-scan, compliance-scan]
-    if: github.ref == 'refs/heads/main'
-    
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-      
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22.x'
-          cache: 'npm'
-      
-      - name: Install dependencies
-        run: npm ci
-      
-      - name: Build frontend
-        run: npm run build
-      
-      - name: Deploy to Vercel (Production)
-        uses: amondnet/vercel-action@v25
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
-          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
-          vercel-args: '--env=ENVIRONMENT=production --prod'
-          working-directory: ./frontend
-      
-      - name: Create GitHub Release
-        uses: actions/create-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: v${{ github.run_number }}
-          release_name: Release v${{ github.run_number }}
-          draft: false
-          prerelease: false
-
   # Notification Job
   notify:
     runs-on: ubuntu-latest
-    needs: [deploy-staging, deploy-production]
+    needs: [test-and-build, security-scan, compliance-scan]
     if: always()
     
     steps:
       - name: Send notification
         run: |
           if [ "${{ job.status }}" == "success" ]; then
-            echo "✅ Deployment successful!"
+            echo "✅ CI checks completed successfully!"
           else
-            echo "❌ Deployment failed!"
+            echo "❌ CI checks failed!"
           fi

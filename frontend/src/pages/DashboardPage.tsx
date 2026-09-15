@@ -6847,25 +6847,9 @@ export default CustomEngine;`}</code>
         .dashboard-light-mode .data-\[highlighted\]\:text-\[\#0f0f10\][data-highlighted] {
           color: #111827 !important;
         }
-        /* Tech Stack Icons - Black in Light Mode */
-        .dashboard-light-mode .dashboard-devicon {
-          color: #111827 !important;
-        }
-        .dashboard-light-mode .dashboard-icon-wrapper svg,
-        .dashboard-light-mode .dashboard-icon-wrapper svg * {
-          fill: #111827 !important;
-          stroke: #111827 !important;
-        }
-        .dashboard-light-mode .dashboard-icon-wrapper i,
-        .dashboard-light-mode .dashboard-icon-wrapper span {
-          color: #111827 !important;
-        }
+        /* Tech Stack Icons - keep original brand colors in light mode */
         .dashboard-light-mode .text-slate-900 {
           color: #111827 !important;
-        }
-        .dashboard-light-mode .dashboard-icon-wrapper img[src*="tech-stack"],
-        .dashboard-light-mode .dashboard-icon-wrapper img[class*="stack"] {
-          filter: invert(0) brightness(0.2) contrast(1.2);
         }
         /* Dropdown menus & selects */
         .dashboard-light-mode .bg-\[\#141416\] {

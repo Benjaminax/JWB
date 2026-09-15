@@ -6,6 +6,13 @@ on:
   pull_request:
     branches: [ main, develop ]
 
+permissions:
+  contents: write
+  security-events: write
+  actions: read
+  issues: write
+  pull-requests: write
+
 jobs:
   # Test and Build Job
   test-and-build:
@@ -13,7 +20,7 @@ jobs:
     
     strategy:
       matrix:
-        node-version: [18.x, 20.x]
+        node-version: [20.x, 22.x]
     
     steps:
       - name: Checkout code
@@ -48,6 +55,10 @@ jobs:
   security-scan:
     runs-on: ubuntu-latest
     needs: test-and-build
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
     
     steps:
       - name: Checkout code
@@ -67,6 +78,7 @@ jobs:
           category: "/code-scanning"
       
       - name: Run dependency check
+        if: github.event_name == 'pull_request'
         uses: actions/dependency-review-action@v4
         with:
           fail-on-severity: moderate
@@ -83,7 +95,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20.x'
+          node-version: '22.x'
           cache: 'npm'
       
       - name: Install dependencies
@@ -121,7 +133,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20.x'
+          node-version: '22.x'
           cache: 'npm'
       
       - name: Install dependencies
@@ -152,7 +164,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20.x'
+          node-version: '22.x'
           cache: 'npm'
       
       - name: Install dependencies

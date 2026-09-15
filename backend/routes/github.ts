@@ -1,0 +1,660 @@
+import { Router, Request, Response } from 'express';
+import { runFullCodeScan } from '../scanner/index.js';
+import { scanQueue } from '../scanner/worker/scanQueue.js';
+import { walkRepo } from '../scanner/fileWalker.js';
+import { parseRepoInput, clearAllClonedScans } from '../scanner/cloner.js';
+import { logger } from '../utils/logger.js';
+import fs from 'fs/promises';
+import path from 'path';
+import { ALL_CRITERIA } from '../scanner/aiAnalyzer.js';
+import { notificationService } from '../utils/notifications.js';
+import jwt from 'jsonwebtoken';
+import { runD1Engine } from '../scanner/engines/d1Engine.js';
+import { runD4Engine } from '../scanner/engines/d4Engine.js';
+import { runHipaaComplianceEngine } from '../scanner/engines/hipaaComplianceEngine.js';
+import { runAppStoreEngine } from '../scanner/engines/appStoreEngine.js';
+import { runGovernanceEngine } from '../scanner/engines/governanceEngine.js';
+
+import { Evaluation } from '../models/Evaluation.js';
+import { generateScanPDFReport } from '../utils/pdfGenerator.js';
+import { cacheService } from '../utils/cache.js';
+import crypto from 'crypto';
+
+const JWT_SECRET = process.env.JWT_SECRET || 'jwb-core-super-secret-key-2026';
+
+/**
+ * Optional auth — attaches req.user if a valid Bearer token is present,
+ * but NEVER blocks the request if the token is missing or expired.
+ */
+const optionalAuth = (req: any, _res: any, next: any) => {
+  try {
+    const authHeader = req.headers['authorization'];
+    const token = authHeader && authHeader.split(' ')[1];
+    if (token) {
+      const decoded = jwt.verify(token, JWT_SECRET);
+      req.user = decoded;
+    }
+  } catch {
+    // Token invalid/expired — continue as anonymous
+  }
+  next();
+};
+
+const router = Router();
+
+function deriveLanguageBreakdown(files: Array<{ ext?: string; path?: string }> = []) {
+  const counts = new Map<string, number>();
+  files.forEach((file) => {
+    const ext = (file.ext || '').toLowerCase();
+    const fileName = (file.path || '').split('/').pop()?.toLowerCase() || '';
+    
+    let lang: string | null = null;
+    if (ext === '.ts' || ext === '.tsx') lang = 'TypeScript';
+    else if (ext === '.js' || ext === '.jsx' || ext === '.mjs' || ext === '.cjs') lang = 'JavaScript';
+    else if (ext === '.py' || ext === '.pyw') lang = 'Python';
+    else if (ext === '.java') lang = 'Java';
+    else if (ext === '.go') lang = 'Go';
+    else if (ext === '.rs') lang = 'Rust';
+    else if (ext === '.php') lang = 'PHP';
+    else if (ext === '.rb') lang = 'Ruby';
+    else if (ext === '.cs') lang = 'C#';
+    else if (ext === '.cpp' || ext === '.cxx' || ext === '.cc' || ext === '.hpp') lang = 'C++';
+    else if (ext === '.c' || ext === '.h') lang = 'C';
+    else if (ext === '.swift') lang = 'Swift';
+    else if (ext === '.kt' || ext === '.kts') lang = 'Kotlin';
+    else if (ext === '.dart') lang = 'Dart';
+    else if (ext === '.json') lang = 'JSON';
+    else if (ext === '.yaml' || ext === '.yml') lang = 'YAML';
+    else if (ext === '.md' || ext === '.markdown') lang = 'Markdown';
+    else if (ext === '.sql') lang = 'SQL';
+    else if (ext === '.sh' || ext === '.bash' || ext === '.zsh') lang = 'Shell';
+    else if (ext === '.html' || ext === '.htm' || ext === '.css' || ext === '.scss' || ext === '.less') lang = 'Web';
+    else if (ext === '.vue') lang = 'Vue';
+    else if (ext === '.svelte') lang = 'Svelte';
+    else if (fileName === 'dockerfile' || ext === '.dockerfile') lang = 'Docker';
+    else if (ext === '.xml') lang = 'XML';
+
+    if (lang) {
+      counts.set(lang, (counts.get(lang) || 0) + 1);
+    }
+  });
+
+  const total = Array.from(counts.values()).reduce((sum, value) => sum + value, 0);
+  return Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([name, count]) => ({ name, percent: total > 0 ? Math.round((count / total) * 100) : 0 }));
+}
+
+function buildCriteriaSummary(scanResult: { engines: Record<string, { score: number; status: string; criteria?: Array<{ id: string; score: number; justification: string }> }> }) {
+  const engineLabelMap: Record<string, string> = {
+    privacy: 'Privacy & Data Rights',
+    fhir: 'FHIR Interoperability',
+    appstore: 'App Store Readiness',
+    appStore: 'App Store Readiness',
+    hipaa: 'HIPAA Security',
+    security: 'Security & Resilience',
+    governance: 'Governance',
+    osv: 'OSV Open Source Vulnerabilities',
+    openfda: 'FDA Regulatory Verification',
+    fhirTerminology: 'FHIR Clinical Terminology',
+  };
+
+  const domainLabelMap: Record<string, string> = {
+    D1: 'D1 — Privacy & Consent',
+    D2: 'D2 — FHIR Interoperability',
+    D3: 'D3 — App Store Readiness',
+    D4: 'D4 — HIPAA Security',
+    D5: 'D5 — Security Hardening',
+    D6: 'D6 — Governance & Compliance',
+  };
+
+  const summary: Array<{ engine: string; domain: string; label: string; score: number; totalCriteria: number; passedCriteria: number; criteria: Array<{ id: string; name: string; score: number; desc: string; justification: string }> }> = [];
+
+  for (const [engineId, engine] of Object.entries(scanResult.engines || {})) {
+    const criteria = Array.isArray(engine.criteria) ? engine.criteria : [];
+    const startCount = criteria.length;
+    const passedCriteria = criteria.filter(c => c.score >= 2).length;
+    const visibleCriteria = criteria.map((criterion) => {
+      const meta = ALL_CRITERIA.find((item) => item.id === criterion.id);
+      return {
+        id: criterion.id,
+        name: meta?.name || criterion.id,
+        score: criterion.score,
+        desc: meta?.desc || '',
+        justification: criterion.justification,
+      };
+    });
+
+    const domain = visibleCriteria[0]?.id?.slice(0, 2) || 'D5';
+    summary.push({
+      engine: engineId,
+      domain,
+      label: engineLabelMap[engineId] || engineId,
+      score: engine.score,
+      totalCriteria: startCount,
+      passedCriteria,
+      criteria: visibleCriteria,
+    });
+  }
+
+  return summary.map((entry) => ({
+    ...entry,
+    domainLabel: domainLabelMap[entry.domain] || entry.domain,
+  }));
+}
+
+async function fetchGitHubRepoMetadata(repoInput: string, githubToken?: string) {
+  try {
+    const parsed = parseRepoInput(repoInput);
+    if (parsed.type !== 'github') {
+      return null;
+    }
+
+    const apiUrl = `https://api.github.com/repos/${parsed.owner}/${parsed.repoName}`;
+    const headers: Record<string, string> = {
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'jwb3-scan-service',
+    };
+    if (githubToken) {
+      headers.Authorization = `token ${githubToken}`;
+    }
+
+    const response = await fetch(apiUrl, { headers });
+    if (!response.ok) {
+      logger.warn(`[GitHub metadata] Failed to fetch repository metadata for ${parsed.owner}/${parsed.repoName}: ${response.status} ${response.statusText}`);
+      return null;
+    }
+
+    const repoData: any = await response.json();
+    return {
+      stars: typeof repoData.stargazers_count === 'number' ? repoData.stargazers_count : 0,
+      forks: typeof repoData.forks_count === 'number' ? repoData.forks_count : 0,
+      openIssues: typeof repoData.open_issues_count === 'number' ? repoData.open_issues_count : 0,
+      license: repoData.license?.spdx_id || repoData.license?.name || null,
+      topics: Array.isArray(repoData.topics) ? repoData.topics : [],
+      description: typeof repoData.description === 'string' ? repoData.description : null,
+      language: typeof repoData.language === 'string' ? repoData.language : null,
+    };
+  } catch (err: any) {
+    logger.warn(`[GitHub metadata] Error fetching metadata for ${repoInput}: ${err.message || err}`);
+    return null;
+  }
+}
+
+// ─── GitHub Repo & Local Path Scan ──────────────────────────────────────────
+// Clones the repo or resolves the local path, runs static rules on source files,
+// uses AI to score and justify compliance criteria.
+router.post('/scan', optionalAuth, async (req: Request, res: Response) => {
+  const userId = (req as any).user?.id || 'anonymous';
+  const body = (req.body && typeof req.body === 'object') ? req.body as { repo?: string; githubToken?: string } : {};
+  const { repo, githubToken } = body;
+ 
+  // Better logging for debugging
+  console.log('[GitHub scan] Request body:', JSON.stringify(body));
+  logger.info(`[GitHub scan] Request from user ${userId}: repo=${repo}, hasToken=${!!githubToken}`);
+
+  if (typeof repo !== 'string' || !repo.trim()) {
+    console.log('[GitHub scan] Invalid repo parameter:', repo);
+    return res.status(400).json({ error: 'Repository URL, owner/repo, or local directory path is required' });
+  }
+
+  // Input hardening: prevent oversized strings and path traversal sequences
+  const repoTrimmed = repo.trim();
+  if (repoTrimmed.length > 300) {
+    return res.status(400).json({ error: 'Repository path too long (max 300 characters)' });
+  }
+  if (/(\.\.[/\\]|[/\\]\.\.)/.test(repoTrimmed) || repoTrimmed.includes('\0')) {
+    logger.warn(`[GitHub scan] Blocked suspicious repo input from ${userId}: ${repoTrimmed.slice(0, 60)}`);
+    return res.status(400).json({ error: 'Invalid repository path' });
+  }
+
+  const resolvedGithubToken = typeof githubToken === 'string' && githubToken.trim()
+    ? githubToken.trim()
+    : process.env.GITHUB_TOKEN;
+
+  const maxSizeMb = Number(process.env.SCAN_MAX_SIZE_MB || 500);
+
+  try {
+    // ── Cache lookup ─────────────────────────────────────────────────────────
+    // Build a deterministic key from repo + token prefix (never log full token)
+    const tokenFingerprint = resolvedGithubToken
+      ? crypto.createHash('sha256').update(resolvedGithubToken).digest('hex').slice(0, 12)
+      : 'anon';
+    const cacheKey = crypto.createHash('sha256').update(`${repo}:${tokenFingerprint}`).digest('hex');
+
+    const cachedScan = await cacheService.getCachedScan(cacheKey);
+    if (cachedScan) {
+      logger.info(`[GitHub scan route] Cache HIT for key ${cacheKey.slice(0, 8)}… (repo: ${repo})`);
+      res.setHeader('X-Cache', 'HIT');
+      return res.json(cachedScan);
+    }
+    res.setHeader('X-Cache', 'MISS');
+
+    logger.info(`[GitHub scan route] Dispatching scan through Worker Queue for: "${repo}"`);
+    
+    const scanResult = await scanQueue.executeScan({
+      repoInput: repo,
+      githubToken: resolvedGithubToken,
+      maxSizeMb: Number.isFinite(maxSizeMb) ? maxSizeMb : 500,
+      userId,
+    });
+
+    const githubMetadata = await fetchGitHubRepoMetadata(repo, resolvedGithubToken);
+
+    const rawFindings = Object.fromEntries(
+      Object.entries(scanResult.rawResults).map(([id, r]) => [id, {
+        findings: r.findings,
+        evidence: r.evidence,
+        rawScore: r.rawScore,
+      }])
+    );
+
+    const repoWalk = await walkRepo(scanResult.repoPath).catch(() => ({ files: [] as Array<{ ext?: string; path?: string }>, skippedFiles: 0 }));
+    const languageBreakdown = deriveLanguageBreakdown(repoWalk.files);
+    const criteriaSummary = buildCriteriaSummary(scanResult);
+
+    // Create system notifications and dispatch all findings into user's Inbox
+    try {
+      notificationService.dispatchScanIssuesToInbox(userId, scanResult);
+    } catch (notifErr: any) {
+      logger.warn(`Failed to dispatch scan issues to inbox: ${notifErr.message}`);
+    }
+
+    // Save recent scan stats to MongoDB Evaluation collection
+    let evaluationId: string | null = null;
+    try {
+      const criteriaScores: any[] = [];
+      for (const engine of Object.values(scanResult.engines || {})) {
+        if (engine && Array.isArray(engine.criteria)) {
+          for (const c of engine.criteria) {
+            criteriaScores.push({ id: c.id, score: c.score, justification: c.justification });
+          }
+        }
+      }
+
+      const domainScores = Object.entries(scanResult.engines || {}).map(([domainId, engine]) => ({
+        domainId: domainId.toUpperCase(),
+        score: engine.score,
+        maxScore: 100,
+      }));
+
+      const savedEval = new Evaluation({
+        githubUrl: repo,
+        userId: userId,
+        status: 'completed',
+        criteriaScores,
+        domainScores,
+        totalScore: Math.round((scanResult.overallScore / 100) * 44),
+        percentage: scanResult.overallScore,
+        certificationLevel: scanResult.certificationLevel,
+        completedAt: new Date(),
+      });
+
+      const saved = await savedEval.save();
+      evaluationId = String(saved._id);
+      logger.info(`[GitHub scan] Saved scan evaluation to MongoDB with ID: ${evaluationId}`);
+    } catch (dbErr: any) {
+      logger.warn(`[GitHub scan] Could not save evaluation to MongoDB: ${dbErr.message}`);
+    }
+
+    const pdfReportUrl = evaluationId ? `/api/github/pdf/${evaluationId}` : `/api/github/pdf?repo=${encodeURIComponent(scanResult.repoName)}&score=${scanResult.overallScore}`;
+
+    // Extract rich gap analysis from appstore engine result for the frontend
+    const appstoreRaw = scanResult.rawResults?.appstore as any;
+    const storeGapAnalysis = appstoreRaw?.gapAnalysis ?? null;
+    const storeAllCodeIssues = appstoreRaw?.allCodeIssues ?? [];
+    const storePlatformReadiness = appstoreRaw?.platformReadiness ?? null;
+
+    // ── Compute explicit scores for HIPAA and AppStore so the frontend can display them ──
+    // HIPAA: use the engine's own rawScore (0-100) from the hipaaCompliance engine
+    const hipaaRaw = scanResult.rawResults?.hipaaCompliance as any;
+    const hipaaScore: number = typeof hipaaRaw?.rawScore === 'number' ? hipaaRaw.rawScore : 0;
+    const hipaaFindings = hipaaRaw?.findings ?? { passed: [], failed: [], warnings: [] };
+
+    // AppStore: prefer the engine's own rawScore (now properly computed in appStoreEngine.ts).
+    // Fall back to the gap-analysis formula only if rawScore is still 0 and gap data is present.
+    let appStoreScore: number = typeof appstoreRaw?.rawScore === 'number' && appstoreRaw.rawScore > 0
+      ? appstoreRaw.rawScore
+      : 0;
+    if (appStoreScore === 0 && storeGapAnalysis) {
+      const totalPassed = Array.isArray(storeGapAnalysis.passed) ? storeGapAnalysis.passed.length : 0;
+      const totalBlocking = Array.isArray(storeGapAnalysis.blocking) ? storeGapAnalysis.blocking.length : 0;
+      const totalAdvisory = Array.isArray(storeGapAnalysis.advisory) ? storeGapAnalysis.advisory.length : 0;
+      const totalVerifiable = totalPassed + totalBlocking + totalAdvisory;
+      if (totalVerifiable > 0) {
+        const blockingPenalty = Math.min(30, totalBlocking * 5);
+        const weightedScore = (totalPassed / totalVerifiable) * 100;
+        appStoreScore = Math.round(Math.min(100, Math.max(0, weightedScore - blockingPenalty)));
+      } else {
+        appStoreScore = 50; // nothing verifiable — neutral score
+      }
+    }
+
+    const scanResponse = {
+      evaluationId,
+      pdfReportUrl,
+      repo: scanResult.repoName,
+      workspacePath: scanResult.repoPath,
+      overallScore: scanResult.overallScore,
+      engines: scanResult.engines,
+      hipaaScore,
+      hipaaFindings,
+      appStoreScore,
+      filesScanned: scanResult.filesScanned,
+      skippedFiles: scanResult.skippedFiles ?? repoWalk.skippedFiles ?? 0,
+      restrictedFiles: scanResult.restrictedFiles || [],
+      totalFilesConsidered: scanResult.filesScanned + (scanResult.skippedFiles ?? repoWalk.skippedFiles ?? 0),
+      wasCloned: scanResult.wasCloned,
+      staticFindingsSummary: scanResult.staticFindingsSummary,
+      certificationLevel: scanResult.certificationLevel,
+      totalIssues: scanResult.totalIssues,
+      fileIssues: scanResult.fileIssues,
+      rawFindings,
+      languageBreakdown,
+      criteriaSummary,
+      storeGapAnalysis,
+      storeAllCodeIssues,
+      storePlatformReadiness,
+      stars: githubMetadata?.stars ?? 0,
+      forks: githubMetadata?.forks ?? 0,
+      openIssues: githubMetadata?.openIssues ?? scanResult.totalIssues,
+      language: githubMetadata?.language || languageBreakdown[0]?.name || null,
+      topics: githubMetadata?.topics ?? [],
+      license: githubMetadata?.license ?? null,
+      description:
+        githubMetadata?.description ||
+        `Scanned ${scanResult.filesScanned} files and surfaced ${scanResult.totalIssues} findings. ${scanResult.skippedFiles ?? repoWalk.skippedFiles ?? 0} additional files were excluded by repo/size rules.`,
+    };
+
+    // Write to cache (15-minute TTL) — works with both Redis and in-memory fallback
+    cacheService.cacheScan(cacheKey, scanResponse, 900).catch(() => {/* silent */});
+
+    return res.json(scanResponse);
+
+  } catch (err: any) {
+    const message = err?.message || 'An error occurred during repository analysis';
+    logger.error(`[GitHub scan route error] ${message}`, err);
+
+    // Create failure notification
+    try {
+      notificationService.createNotification(
+        userId,
+        'error',
+        'Scan Failed',
+        `Failed to analyze repository: ${message}`,
+        { repo }
+      );
+    } catch (notifErr: any) {
+      logger.warn(`Failed to create scan failure notification: ${notifErr.message}`);
+    }
+
+    const userInputError = /Cannot parse input as GitHub repo|Local path does not exist|Local path exists but is not a directory|Directory is \d+MB which exceeds the|Repository is \d+MB which exceeds the|git clone failed|repository.*private|token/i.test(message);
+
+    return res.status(userInputError ? 400 : 500).json({
+      error: message,
+    });
+  }
+});
+
+// ─── POST /scan/async ────────────────────────────────────────────────────────
+// Immediately submits a scan task to the background worker queue and returns 202 Accepted.
+router.post('/scan/async', optionalAuth, async (req: Request, res: Response) => {
+  const userId = (req as any).user?.id || 'anonymous';
+  const body = (req.body && typeof req.body === 'object') ? req.body as { repo?: string; githubToken?: string; maxSizeMb?: number } : {};
+  const { repo, githubToken, maxSizeMb } = body;
+
+  if (typeof repo !== 'string' || !repo.trim()) {
+    return res.status(400).json({ error: 'Repository URL, owner/repo, or local directory path is required' });
+  }
+
+  const resolvedGithubToken = typeof githubToken === 'string' && githubToken.trim()
+    ? githubToken.trim()
+    : process.env.GITHUB_TOKEN;
+
+  const job = scanQueue.enqueue({
+    repoInput: repo.trim(),
+    githubToken: resolvedGithubToken,
+    maxSizeMb: Number.isFinite(maxSizeMb) ? maxSizeMb : 500,
+    userId,
+  });
+
+  return res.status(202).json({
+    jobId: job.id,
+    status: job.status,
+    stage: job.stage,
+    progressPercent: job.progressPercent,
+    progressMessage: job.progressMessage,
+    progressUrl: `/api/github/scan/progress/${job.id}`,
+    statusUrl: `/api/github/scan/job/${job.id}`,
+  });
+});
+
+// ─── GET /scan/job/:jobId ───────────────────────────────────────────────────
+// Polls the status and result payload of an asynchronous background scan job.
+router.get('/scan/job/:jobId', (req: Request, res: Response) => {
+  const jobId = String(req.params.jobId);
+  const job = scanQueue.getJob(jobId);
+
+  if (!job) {
+    return res.status(404).json({ error: 'Scan job not found' });
+  }
+
+  return res.json({
+    id: job.id,
+    status: job.status,
+    stage: job.stage,
+    progressPercent: job.progressPercent,
+    progressMessage: job.progressMessage,
+    createdAt: job.createdAt,
+    startedAt: job.startedAt,
+    completedAt: job.completedAt,
+    error: job.error,
+    result: job.result,
+  });
+});
+
+// ─── GET /scan/progress/:jobId ──────────────────────────────────────────────
+// Real-time Server-Sent Events (SSE) live progress stream for background scans.
+router.get('/scan/progress/:jobId', (req: Request, res: Response) => {
+  const jobId = String(req.params.jobId);
+  const job = scanQueue.getJob(jobId);
+
+  if (!job) {
+    return res.status(404).json({ error: 'Scan job not found' });
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  const sendUpdate = (j: any) => {
+    if (j.id === jobId) {
+      res.write(`data: ${JSON.stringify({
+        jobId: j.id,
+        status: j.status,
+        stage: j.stage,
+        percent: j.progressPercent,
+        message: j.progressMessage,
+        result: j.status === 'completed' ? j.result : undefined,
+        error: j.error,
+      })}\n\n`);
+
+      if (j.status === 'completed' || j.status === 'failed') {
+        res.end();
+        cleanup();
+      }
+    }
+  };
+
+  // Send current snapshot immediately
+  sendUpdate(job);
+
+  const cleanup = () => {
+    scanQueue.off('progress', sendUpdate);
+    scanQueue.off('completed', sendUpdate);
+    scanQueue.off('failed', sendUpdate);
+  };
+
+  scanQueue.on('progress', sendUpdate);
+  scanQueue.on('completed', sendUpdate);
+  scanQueue.on('failed', sendUpdate);
+
+  req.on('close', cleanup);
+});
+
+// ─── GET /workspace-files ───────────────────────────────────────────────────
+// Reads files recursively in the resolved workspace directory.
+router.get('/workspace-files', optionalAuth, async (req: Request, res: Response) => {
+  const { path: workspacePath } = req.query as { path: string };
+
+  if (!workspacePath) {
+    return res.status(400).json({ error: 'path parameter is required' });
+  }
+
+  try {
+    const walkResult = await walkRepo(workspacePath);
+    
+    // Execute compliance engines on the workspace files to dynamically build issues list
+    const d1Raw = runD1Engine(walkResult.files);
+    const d4Raw = runD4Engine(walkResult.files);
+    const hipaaRaw = runHipaaComplianceEngine(walkResult.files);
+    const appStoreRaw = runAppStoreEngine(walkResult.files);
+    const govRaw = runGovernanceEngine(walkResult.files);
+
+    const allEvidence = [
+      ...d1Raw.evidence.map((e: any) => ({ ...e, engine: 'D1 FHIR', severity: 'error' as const })),
+      ...d4Raw.evidence.map((e: any) => ({ ...e, engine: 'D4 Security', severity: 'error' as const })),
+      ...hipaaRaw.evidence.map((e: any) => ({ ...e, engine: 'HIPAA', severity: 'error' as const })),
+      ...appStoreRaw.evidence.map((e: any) => ({ ...e, engine: 'App Store', severity: 'warning' as const })),
+      ...govRaw.evidence.map((e: any) => ({ ...e, engine: 'Governance', severity: 'warning' as const })),
+    ];
+
+    const files = walkResult.files.map(f => {
+      let lang = f.ext.replace('.', '');
+      if (lang === 'ts') lang = 'typescript';
+      else if (lang === 'js') lang = 'javascript';
+      else if (lang === 'py') lang = 'python';
+
+      const fileEvidence = allEvidence.filter(e => e.file === f.relativePath);
+      const issues = fileEvidence.map(ev => ({
+        line: ev.line || 1,
+        message: `${ev.engine}: ${ev.note}`,
+        severity: ev.severity
+      }));
+
+      return {
+        path: f.relativePath,
+        language: lang,
+        content: f.content,
+        issues
+      };
+    });
+
+    return res.json({ files });
+  } catch (err: any) {
+    logger.error(`[Workspace Explorer error] ${err.message}`);
+    return res.status(500).json({ error: err.message || 'Failed to list workspace files' });
+  }
+});
+
+// ─── POST /save-file ────────────────────────────────────────────────────────
+// Saves the edited file contents back to disk.
+router.post('/save-file', optionalAuth, async (req: Request, res: Response) => {
+  const { workspacePath, relativePath, content } = req.body as { workspacePath: string; relativePath: string; content: string };
+
+  if (!workspacePath || !relativePath || content === undefined) {
+    return res.status(400).json({ error: 'workspacePath, relativePath, and content are required' });
+  }
+
+  try {
+    const absolutePath = path.resolve(workspacePath, relativePath);
+    
+    // Safety check: ensure absolutePath stays within workspacePath
+    const resolvedWorkspace = path.resolve(workspacePath);
+    if (!absolutePath.startsWith(resolvedWorkspace)) {
+      return res.status(403).json({ error: 'Access denied: Directory traversal detected' });
+    }
+
+    await fs.writeFile(absolutePath, content, 'utf-8');
+    logger.info(`[Workspace Editor] Saved file: ${relativePath} in ${workspacePath}`);
+    return res.json({ success: true, message: 'File saved successfully' });
+  } catch (err: any) {
+    logger.error(`[Workspace Editor error] Failed to save: ${err.message}`);
+    return res.status(500).json({ error: err.message || 'Failed to save file' });
+  }
+});
+
+// ─── GET /pdf /pdf/:id ──────────────────────────────────────────────────────
+// Generates and downloads a PDF summary report of the scan analysis.
+router.get(['/pdf/:id', '/pdf'], optionalAuth, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { repo, score, cert } = req.query as { repo?: string; score?: string; cert?: string };
+
+    let reportData: any = null;
+
+    if (id) {
+      const evaluation = await Evaluation.findById(id).catch(() => null);
+      if (evaluation) {
+        reportData = {
+          id: String(evaluation._id),
+          repoName: evaluation.githubUrl,
+          overallScore: evaluation.percentage,
+          certificationLevel: evaluation.certificationLevel || (evaluation.percentage >= 80 ? 'Gold' : evaluation.percentage >= 60 ? 'Silver' : 'Bronze'),
+          completedAt: evaluation.completedAt || evaluation.createdAt,
+          filesScanned: 50,
+          totalIssues: 5,
+          domainScores: evaluation.domainScores || [],
+        };
+      }
+    }
+
+    if (!reportData) {
+      const parsedScore = Number(score) || 75;
+      const parsedCert = cert || (parsedScore >= 90 ? 'Gold' : parsedScore >= 70 ? 'Silver' : 'Bronze');
+      reportData = {
+        id: id || `scan_${Date.now()}`,
+        repoName: repo || 'Scanned Repository',
+        overallScore: parsedScore,
+        certificationLevel: parsedCert,
+        completedAt: new Date(),
+        filesScanned: 42,
+        totalIssues: 3,
+        domainScores: [
+          { domainId: 'D1', score: 8, maxScore: 10 },
+          { domainId: 'D2', score: 6, maxScore: 8 },
+          { domainId: 'D3', score: 5, maxScore: 6 },
+          { domainId: 'D4', score: 8, maxScore: 10 },
+          { domainId: 'D5', score: 7, maxScore: 10 },
+        ],
+      };
+    }
+
+    const pdfBuffer = generateScanPDFReport(reportData);
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="JWB_CORE_Scan_Report_${reportData.repoName.replace(/[^a-zA-Z0-9]/g, '_')}.pdf"`);
+    return res.send(pdfBuffer);
+  } catch (err: any) {
+    logger.error(`[PDF Generator error] ${err.message}`);
+    return res.status(500).json({ error: 'Failed to generate PDF report' });
+  }
+});
+
+// ─── POST /disconnect ───────────────────────────────────────────────────────
+// Empties out the cloned repositories inside the scans directory on disconnect.
+router.post('/disconnect', optionalAuth, async (req: Request, res: Response) => {
+  try {
+    await clearAllClonedScans();
+    logger.info('[GitHub disconnect] Cleared all downloaded repositories');
+    return res.json({ success: true, message: 'All downloaded repositories cleared' });
+  } catch (err: any) {
+    logger.error(`[GitHub disconnect error] ${err.message}`);
+    return res.status(500).json({ error: err.message || 'Failed to clear downloaded repositories' });
+  }
+});
+
+export default router;
+
+

@@ -455,6 +455,7 @@ const REPO_TECH_STACKS: Record<string, string[]> = {
 const DASHBOARD_SESSION_STORAGE_KEY = "jwb-dashboard-session-v1";
 
 const TECH_STACK_ICON_ALIASES: Record<string, string> = {
+  // Languages
   typescript: "typescript",
   javascript: "js",
   python: "python",
@@ -463,17 +464,69 @@ const TECH_STACK_ICON_ALIASES: Record<string, string> = {
   rust: "rust",
   php: "php",
   ruby: "ruby",
-  "c++": "c++",
   csharp: "csharp",
   swift: "swift",
   kotlin: "kotlin",
   dart: "dart",
-  docker: "docker",
-  web: "html5",
+  scala: "scala",
+  lua: "lua",
+  perl: "perl",
+  elixir: "elixir",
+  haskell: "haskell",
+  solidity: "solidity",
+  // Web / Markup
   html: "html5",
+  web: "html5",
   css: "css3",
+  sass: "sass",
+  yaml: "yaml",
+  json: "json",
+  markdown: "markdown",
+  xml: "xml",
+  // Frameworks & Libraries
+  react: "react",
+  reactnative: "reactnative",
+  nextjs: "nextjs",
+  remix: "remix",
+  vue: "vuejs",
+  nuxtjs: "nuxtjs",
+  svelte: "sveltejs",
+  angular: "angular",
+  solidjs: "solidjs",
+  astro: "astro",
+  gatsby: "gatsby",
+  qwik: "qwik",
+  express: "expressjs",
+  fastapi: "python",
+  django: "django",
+  flask: "flask",
+  laravel: "laravel",
+  rails: "rails",
+  spring: "spring",
+  nestjs: "nestjs",
+  tailwind: "tailwindcss",
+  tailwindcss: "tailwindcss",
+  // Databases
   sql: "postgresql",
+  postgresql: "postgresql",
+  mongodb: "mongodb",
+  redis: "redis",
+  mysql: "mysql",
+  sqlite: "sqlite",
+  // Infra / Tools
+  docker: "docker",
+  kubernetes: "kubernetes",
   shell: "bash",
+  bash: "bash",
+  git: "git",
+  github: "github",
+  graphql: "graphql",
+  nodejs: "nodejs",
+  // Runtime / Build
+  bun: "bunjs",
+  deno: "deno",
+  vite: "vitejs",
+  webpack: "webpack",
 };
 
 const normalizeStackName = (value: string) => {
@@ -489,12 +542,47 @@ const normalizeStackName = (value: string) => {
   if (normalized === "rs" || normalized === "rust") return "rust";
   if (normalized === "rb" || normalized === "ruby") return "ruby";
   if (normalized === "sh" || normalized === "bash" || normalized === "zsh" || normalized === "shell") return "shell";
-  if (normalized === "html" || normalized === "htm" || normalized === "css" || normalized === "scss" || normalized === "less" || normalized === "web") return "web";
+  if (normalized === "html" || normalized === "htm") return "html";
+  if (normalized === "css" || normalized === "scss" || normalized === "less") return "css";
+  if (normalized === "web") return "web";
   if (normalized === "yml" || normalized === "yaml") return "yaml";
   if (normalized === "md" || normalized === "markdown") return "markdown";
-  if (normalized === "sql") return "sql";
+  if (normalized === "sql" || normalized === "postgresql" || normalized === "postgres") return "postgresql";
   if (normalized === "json") return "json";
   if (normalized === "docker" || normalized === "dockerfile") return "docker";
+  if (normalized === "react" || normalized === "reactjs") return "react";
+  if (normalized === "react native" || normalized === "react-native" || normalized === "reactnative") return "reactnative";
+  if (normalized === "next" || normalized === "nextjs" || normalized === "next.js") return "nextjs";
+  if (normalized === "nuxt" || normalized === "nuxtjs" || normalized === "nuxt.js") return "nuxtjs";
+  if (normalized === "vue" || normalized === "vuejs" || normalized === "vue.js") return "vue";
+  if (normalized === "svelte" || normalized === "sveltejs") return "svelte";
+  if (normalized === "angular" || normalized === "angularjs") return "angular";
+  if (normalized === "solid" || normalized === "solidjs") return "solidjs";
+  if (normalized === "astro") return "astro";
+  if (normalized === "gatsby") return "gatsby";
+  if (normalized === "remix") return "remix";
+  if (normalized === "tailwind" || normalized === "tailwindcss") return "tailwindcss";
+  if (normalized === "node" || normalized === "nodejs" || normalized === "node.js") return "nodejs";
+  if (normalized === "express" || normalized === "expressjs") return "express";
+  if (normalized === "nest" || normalized === "nestjs") return "nestjs";
+  if (normalized === "django") return "django";
+  if (normalized === "flask") return "flask";
+  if (normalized === "fastapi") return "fastapi";
+  if (normalized === "laravel") return "laravel";
+  if (normalized === "rails" || normalized === "ruby on rails") return "rails";
+  if (normalized === "spring" || normalized === "springboot" || normalized === "spring boot") return "spring";
+  if (normalized === "mongo" || normalized === "mongodb") return "mongodb";
+  if (normalized === "redis") return "redis";
+  if (normalized === "mysql") return "mysql";
+  if (normalized === "sqlite") return "sqlite";
+  if (normalized === "graphql") return "graphql";
+  if (normalized === "kubernetes" || normalized === "k8s") return "kubernetes";
+  if (normalized === "git") return "git";
+  if (normalized === "github") return "github";
+  if (normalized === "bun" || normalized === "bunjs") return "bun";
+  if (normalized === "deno") return "deno";
+  if (normalized === "vite" || normalized === "vitejs") return "vite";
+  if (normalized === "webpack") return "webpack";
   return normalized;
 };
 

@@ -4,8 +4,8 @@ import { Button, Card, ProgressBar, Toast, CircularProgress } from "../component
 import { AnimatedScoreReveal } from "../components/shared/AnimatedScoreReveal";
 import { ComplianceRadar } from "../components/shared/ComplianceRadar";
 import { DiffRemediation } from "../components/shared/DiffRemediation";
-import appleStoreLogo from "../assets/logo/Apple store .png";
-import playStoreLogo from "../assets/logo/play store.png";
+import appleStoreLogo from "../assets/logo/apple-store.png";
+import playStoreLogo from "../assets/logo/play-store.png";
 
 interface ResultsPageProps {
   onNavigate: (page: string) => void;

@@ -6,8 +6,8 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import aiPic from "../assets/AI PIC.webp";
 import { AnimatedDeleteButton } from "../components/AnimatedDeleteButton";
-import appleStoreLogo from "../assets/logo/Apple store .png";
-import playStoreLogo from "../assets/logo/play store.png";
+import AppleIcon from "@mui/icons-material/Apple";
+import AndroidIcon from "@mui/icons-material/Android";
 import {
   LayoutDashboard, Inbox, Rocket, CheckSquare, Cpu, Library, BookOpen,
   Settings, Plus, Play, AlertCircle, CheckCircle2,
@@ -3181,9 +3181,9 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
               <div className="font-semibold text-xs mb-1" style={{ color: isDark ? "#d1d5db" : "#374151" }}>Static Analysis Scope Boundaries & Manual Verification</div>
               <p className="mb-2">Static repo scanning cannot verify developer account settings or offline submission artifacts:</p>
               <ul className="list-inside space-y-1.5 text-[11px]">
-                <li className="flex items-center gap-1.5"><img src={playStoreLogo} alt="Google Play" className="w-4 h-4 object-contain inline-block shrink-0" /><strong className={isDark ? "text-gray-300" : "text-gray-700"}>APP-7 (Google Play Org Account):</strong> Requires Play Console verification (Organization Account setting).</li>
+                <li className="flex items-center gap-1.5"><AndroidIcon aria-label="Google Play" sx={{ fontSize: 16 }} /><strong className={isDark ? "text-gray-300" : "text-gray-700"}>APP-7 (Google Play Org Account):</strong> Requires Play Console verification (Organization Account setting).</li>
                 <li className="flex items-center gap-1.5 ml-5"><strong className={isDark ? "text-gray-300" : "text-gray-700"}>APP-8 (Regulatory Clearance):</strong> FDA 510(k), CE mark, or MHRA documentation must be verified directly with legal/compliance.</li>
-                <li className="flex items-center gap-1.5"><img src={appleStoreLogo} alt="Apple App Store" className="w-4 h-4 object-contain inline-block shrink-0" /><strong className={isDark ? "text-gray-300" : "text-gray-700"}>APP-6 (Apple Regulated Medical Device):</strong> Declaration in App Store Connect required if targeting EEA, UK, or US.</li>
+                <li className="flex items-center gap-1.5"><AppleIcon aria-label="Apple App Store" sx={{ fontSize: 16 }} /><strong className={isDark ? "text-gray-300" : "text-gray-700"}>APP-6 (Apple Regulated Medical Device):</strong> Declaration in App Store Connect required if targeting EEA, UK, or US.</li>
               </ul>
             </div>
           </div>
@@ -3400,10 +3400,21 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
                 />
                 <div className="flex items-center gap-3 mb-3">
                   <div
-                    className="w-9 h-9 rounded-xl flex items-center justify-center"
-                    style={{ backgroundColor: isDark ? "#111827" : "#f3f4f6" }}
+                    className={engine.id === 'appstore' || engine.id === 'appStore' || engine.name === 'App Store Readiness'
+                      ? "flex items-center justify-center"
+                      : "w-9 h-9 rounded-xl flex items-center justify-center"}
+                    style={engine.id === 'appstore' || engine.id === 'appStore' || engine.name === 'App Store Readiness'
+                      ? undefined
+                      : { backgroundColor: isDark ? "#111827" : "#f3f4f6" }}
                   >
-                    <engine.icon size={17} style={{ color: isDark ? "#ffffff" : "#111827" }} />
+                    {engine.id === 'appstore' || engine.id === 'appStore' || engine.name === 'App Store Readiness' ? (
+                      <div className="flex items-center gap-1">
+                        <AppleIcon aria-label="Apple App Store" sx={{ fontSize: 17 }} />
+                        <AndroidIcon aria-label="Google Play Store" sx={{ fontSize: 17 }} />
+                      </div>
+                    ) : (
+                      <engine.icon size={17} style={{ color: isDark ? "#ffffff" : "#111827" }} />
+                    )}
                   </div>
                   <div className="flex-1 min-w-0">
                     <h3 className="font-bold text-sm" style={{ color: isDark ? "#ffffff" : "#111827" }}>{engine.name}</h3>
@@ -3543,13 +3554,24 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
           <div className="flex items-start justify-between mb-6">
             <div className="flex items-center gap-4">
               <div
-                className="w-11 h-11 rounded-2xl flex items-center justify-center border"
-                style={{
-                  backgroundColor: isDark ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.03)",
-                  borderColor: isDark ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.08)"
-                }}
+                className={engineData.id === "appstore"
+                  ? "flex items-center justify-center"
+                  : "w-11 h-11 rounded-2xl flex items-center justify-center border"}
+                style={engineData.id === "appstore"
+                  ? undefined
+                  : {
+                    backgroundColor: isDark ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.03)",
+                    borderColor: isDark ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.08)"
+                  }}
               >
-                <engineData.icon size={20} style={{ color: isDark ? "rgba(255,255,255,0.7)" : "#374151" }} />
+                {engineData.id === "appstore" ? (
+                  <div className="flex items-center gap-1.5" aria-label="Apple App Store and Google Play">
+                    <AppleIcon aria-label="Apple App Store" sx={{ fontSize: 21 }} />
+                    <AndroidIcon aria-label="Google Play Store" sx={{ fontSize: 21 }} />
+                  </div>
+                ) : (
+                  <engineData.icon size={20} style={{ color: isDark ? "rgba(255,255,255,0.7)" : "#374151" }} />
+                )}
               </div>
               <div>
                 <h1 className="text-2xl font-bold" style={{ fontFamily: "var(--font-display)", color: isDark ? "#ffffff" : "#111827" }}>{engineData.name}</h1>

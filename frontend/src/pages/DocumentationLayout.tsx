@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef } from "react";
-import { ArrowLeft, Search, ChevronRight, FileText, ArrowUp, Clock, Zap } from "lucide-react";
+import React, { useState, useEffect } from "react";
+import { ArrowLeft, Search, ChevronRight, FileText, ArrowUp, Zap } from "lucide-react";
 import { Command, CommandDialog, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem, CommandSeparator } from "../components/ui/command";
-import appleStoreLogo from "../assets/logo/Apple store .png";
-import playStoreLogo from "../assets/logo/play store.png";
+import appleStoreLogo from "../assets/logo/apple-store.png";
+import playStoreLogo from "../assets/logo/play-store.png";
 
 // Move inline style block out of component body to avoid re-injection on every render
 const SEARCH_HIGHLIGHT_STYLES = `
@@ -84,9 +84,6 @@ export function DocumentationLayout({ activePage, onNavigate }: DocumentationLay
   const [activeSection, setActiveSection] = useState("");
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [searchHistory, setSearchHistory] = useState<string[]>([]);
-  const [showHistory, setShowHistory] = useState(false);
-  const contentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -379,23 +376,6 @@ export function DocumentationLayout({ activePage, onNavigate }: DocumentationLay
     }
   };
 
-  const ComingSoonDoc = ({ title }: { title: string }) => (
-    <div className="max-w-4xl">
-      <div className="border-t border-[#f0f0f0] pt-10 mb-10">
-        <h2 className="text-2xl font-bold text-[color:var(--jwb-heading)] mb-6" style={{ fontFamily: "var(--font-display)" }}>
-          {title}
-        </h2>
-        <div className="bg-[#f5f5f5] border border-[#e0e0e0] rounded-lg p-8 text-center">
-          <div className="text-6xl mb-4">🚧</div>
-          <h3 className="text-xl font-semibold text-[#212121] mb-2">Coming Soon</h3>
-          <p className="text-[#757575]">
-            This documentation section is currently under development. Check back soon for detailed information about {title.toLowerCase()}.
-          </p>
-        </div>
-      </div>
-    </div>
-  );
-
   return (
     <div className="min-h-screen bg-[color:var(--background)] flex flex-col" style={{ fontFamily: "var(--font-body)" }}>
       <style>{SEARCH_HIGHLIGHT_STYLES}</style>
@@ -480,33 +460,14 @@ export function DocumentationLayout({ activePage, onNavigate }: DocumentationLay
             value={searchQuery}
             onValueChange={(value) => {
               setSearchQuery(value);
-              setShowHistory(value.length === 0);
             }}
             onKeyDown={handleKeyDown}
           />
           <CommandList>
             {searchQuery.length === 0 && (
               <>
-                {searchHistory.length > 0 && (
-                  <>
-                    <CommandGroup heading="Recent Searches">
-                      {searchHistory.map((query, idx) => (
-                        <CommandItem 
-                          key={idx}
-                          value={query}
-                          onSelect={() => setSearchQuery(query)}
-                          className="flex items-center gap-2 px-3 py-2 cursor-pointer"
-                        >
-                          <Clock size={14} className="text-[#757575]" />
-                          <span className="text-sm">{query}</span>
-                        </CommandItem>
-                      ))}
-                    </CommandGroup>
-                    <CommandSeparator />
-                  </>
-                )}
                 <CommandGroup heading="Quick Searches">
-                  {commonSearches.map((query, idx) => (
+                  {commonSearches.map((query: string, idx: number) => (
                     <CommandItem 
                       key={idx}
                       value={query}

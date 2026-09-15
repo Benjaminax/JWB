@@ -1,6 +1,5 @@
-import React from "react";
-import appleStoreLogo from "../../assets/logo/Apple store .png";
-import playStoreLogo from "../../assets/logo/play store.png";
+import appleStoreLogo from "../../assets/logo/apple-store.png";
+import playStoreLogo from "../../assets/logo/play-store.png";
 
 export function EvidencePacksDoc() {
   return (

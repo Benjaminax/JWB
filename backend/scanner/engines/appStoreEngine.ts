@@ -683,15 +683,10 @@ export function runAppStoreEngine(files: WalkedFile[]): AppStoreEngineResult {
   let rawScore = 50; // sensible baseline when there is nothing verifiable
   if (totalVerifiable > 0) {
     const passedCount = verifiableGaps.filter(g => g.status === 'pass').length;
-    const blockingFails = verifiableGaps.filter(g => g.severity === 'Blocking' && g.status === 'fail').length;
     const advisoryFails = verifiableGaps.filter(g => g.severity === 'Advisory' && g.status === 'fail').length;
-    // Score: each passed item earns full weight; advisory failure = 0.5 penalty; blocking = full penalty
-    const effectivePassed = passedCount + advisoryFails * 0.5; // advisory not passing gets half credit removed
     const weightedScore = (passedCount / totalVerifiable) * 100;
-    // Deduct extra for blocking: each blocking failure costs an additional 5 pts beyond proportional loss
-    const blockingPenalty = Math.min(30, blockingFails * 5);
-    rawScore = Math.max(0, Math.min(100, Math.round(weightedScore - blockingPenalty)));
-    void effectivePassed; // suppress unused warning
+    const advisoryPenalty = Math.min(10, advisoryFails * 2);
+    rawScore = Math.max(0, Math.min(100, Math.round(weightedScore - advisoryPenalty)));
   }
 
   return {

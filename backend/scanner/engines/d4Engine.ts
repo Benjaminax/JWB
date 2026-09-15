@@ -76,20 +76,21 @@ export function runD4Engine(files: WalkedFile[]): EngineRawResult {
     const ast = getFileAST(file);
 
     // ── D4.1: Data Encryption (AST Calls & Imports) ─────────────────────────
-    const hasCryptoImport = ast.hasImport(/crypto|bcrypt|jsonwebtoken|jose|argon2|scrypt|tweetnacl|crypto-js/i);
-    const cryptoCall = ast.findCalls(/createCipher|createCipheriv|AES\.encrypt|bcrypt\.hash|bcrypt\.compare|argon2|scrypt|jwt\.sign|jwt\.verify|encrypt/i)[0];
+    const hasCryptoImport = ast.hasImport(/crypto|bcrypt|jsonwebtoken|jose|argon2|scrypt|tweetnacl|crypto-js|System\.Security\.Cryptography|java\.security|javax\.crypto|hashlib|cryptography/i);
+    const cryptoCall = ast.findCalls(/createCipher|createCipheriv|AES|Rsa|Hmac|bcrypt|argon2|scrypt|jwt|encrypt|Decrypt|HashData|ComputeHash/i)[0];
+    const cryptoDecl = ast.findDeclarations(/Aes|Rsa|Hmac|Crypto|Cipher|Certificate|KeyVault/i)[0];
 
-    if (hasCryptoImport || cryptoCall) {
+    if (hasCryptoImport || cryptoCall || cryptoDecl) {
       cryptoEvidence.push({
         file: file.relativePath,
-        line: cryptoCall?.line || ast.imports.find(i => /crypto|bcrypt|jwt|jose/i.test(i.source))?.line || 1,
-        snippet: cryptoCall?.snippet || `Import cryptographic module via AST`,
+        line: cryptoCall?.line || cryptoDecl?.line || 1,
+        snippet: cryptoCall?.snippet || `Import/declaration of cryptographic module via AST`,
         note: `Cryptographic operation/module verified via AST in ${file.relativePath}`,
       });
     }
 
     // HTTPS / Transport Security
-    if (ast.hasObjectProperty(/ssl|secure|https/i, /true|https/i) || ast.hasCall(/https\.createServer/i)) {
+    if (ast.hasObjectProperty(/ssl|secure|https/i, /true|https/i) || ast.hasCall(/https\.createServer|UseHttpsRedirection|UseHsts/i) || ast.hasStringLiteral(/https:\/\//i)) {
       httpsEvidence.push({
         file: file.relativePath,
         line: 1,
@@ -98,18 +99,19 @@ export function runD4Engine(files: WalkedFile[]): EngineRawResult {
       });
     }
 
-    // Check string literals for insecure http URLs (excluding localhost)
-    const insecureLiteral = ast.stringLiterals.find(s => /^http:\/\/(?!localhost|127\.0\.0\.1|schemas\.xmlsoap\.org|www\.w3\.org|terminology\.hl7\.org|loinc\.org|snomed\.info)/i.test(s.value));
+    // Check string literals for insecure http URLs (excluding localhost & schema namespaces)
+    const insecureLiteral = ast.stringLiterals.find(s => /^http:\/\/(?!localhost|127\.0\.0\.1|schemas\.xmlsoap\.org|www\.w3\.org|terminology\.hl7\.org|loinc\.org|snomed\.info|hl7\.org)/i.test(s.value));
     if (insecureLiteral && !isExcludedFile(file)) {
       insecureHttpFiles.push(file.relativePath);
     }
 
     // ── D4.2: Access Control / RBAC / Defensive Middleware ───────────────────
-    const authCall = ast.findCalls(/requireAuth|isAuthenticated|authMiddleware|passport\.authenticate|verifyToken|checkAuth|authorize|hasPermission|jwt\.verify/i)[0];
-    const authDecl = ast.findDeclarations(/authMiddleware|requireAuth|checkPermission/i)[0];
-    const hasUserReq = ast.calls.some(c => /req\.user|session\.user/i.test(c.snippet));
+    const authCall = ast.findCalls(/requireAuth|isAuthenticated|authMiddleware|passport\.authenticate|verifyToken|checkAuth|authorize|hasPermission|jwt\.verify|RequireAuthorization|UseAuthorization|UseAuthentication/i)[0];
+    const authDecl = ast.findDeclarations(/authMiddleware|requireAuth|checkPermission|AuthorizeAttribute|Authorize/i)[0];
+    const hasUserReq = ast.calls.some(c => /req\.user|session\.user|User\.Claims|User\.Identity/i.test(c.snippet));
+    const hasAuthRoute = ast.routes.some(r => /authorize/i.test(r.method || ''));
 
-    if (authCall || authDecl || hasUserReq) {
+    if (authCall || authDecl || hasUserReq || hasAuthRoute) {
       authEvidence.push({
         file: file.relativePath,
         line: authCall?.line || authDecl?.line || 1,
@@ -132,13 +134,13 @@ export function runD4Engine(files: WalkedFile[]): EngineRawResult {
 
     // Defensive libraries (helmet, rate-limit, cors, csurf, zod/joi validation)
     if (ast.hasImport(/helmet/i) || ast.hasCall(/helmet/i)) defensesHit.add('helmet');
-    if (ast.hasImport(/rate-limit|express-rate-limit/i) || ast.hasCall(/rateLimit/i)) defensesHit.add('rate-limit');
-    if (ast.hasImport(/cors/i) || ast.hasCall(/cors/i)) defensesHit.add('cors');
-    if (ast.hasImport(/csurf|csrf/i)) defensesHit.add('csrf');
-    if (ast.hasImport(/zod|joi|express-validator|yup/i)) defensesHit.add('input-validation');
+    if (ast.hasImport(/rate-limit|express-rate-limit/i) || ast.hasCall(/rateLimit|AddRateLimiter/i)) defensesHit.add('rate-limit');
+    if (ast.hasImport(/cors/i) || ast.hasCall(/cors|UseCors/i)) defensesHit.add('cors');
+    if (ast.hasImport(/csurf|csrf/i) || ast.hasCall(/Antiforgery|ValidateAntiForgeryToken/i)) defensesHit.add('csrf');
+    if (ast.hasImport(/zod|joi|express-validator|yup|FluentValidation|DataAnnotations/i)) defensesHit.add('input-validation');
 
     // ── D4.3: Audit Logging (AST Logger Invocations) ────────────────────────
-    const auditCalls = ast.findCalls(/logger\.(info|warn|error|debug)|winston|bunyan|pino|auditLog|accessLog/i);
+    const auditCalls = ast.findCalls(/logger\.(info|warn|error|debug|log)|_logger|ILogger|LogInformation|LogError|LogWarning|LogDebug|winston|bunyan|pino|auditLog|accessLog|Serilog|NLog/i);
     if (auditCalls.length > 0) {
       for (const ac of auditCalls) {
         auditEvidence.push({
@@ -186,7 +188,12 @@ export function runD4Engine(files: WalkedFile[]): EngineRawResult {
     }
 
     // ── D4.5: Hardcoded Secrets vs Secret Management ────────────────────────
-    if (ast.hasCall(/process\.env/i) || ast.hasObjectProperty(/process\.env/i) || ast.hasImport(/dotenv/i)) {
+    if (
+      ast.hasCall(/process\.env|GetEnvironmentVariable|IConfiguration|getenv/i) ||
+      ast.hasObjectProperty(/process\.env|Configuration/i) ||
+      ast.hasImport(/dotenv|Microsoft\.Extensions\.Configuration/i) ||
+      /appsettings/i.test(file.relativePath)
+    ) {
       hasEnvVarPattern = true;
     }
 
@@ -326,10 +333,12 @@ export function runD4Engine(files: WalkedFile[]): EngineRawResult {
     { id: 'D4.5', score: d4_5_score, justification: d4_5_score === 2 ? 'Zero hardcoded secrets and security policy (SECURITY.md) present' : d4_5_score === 1 ? 'Environment safe from hardcoded secrets, but missing explicit security policy (SECURITY.md)' : 'Potential hardcoded credentials detected in source files' },
   ];
 
-  let rawScore = 30;
-  rawScore += passed.length * 10;
-  rawScore -= failed.length * 15;
-  rawScore -= warnings.length * 4;
+  const totalFindings = passed.length + failed.length;
+  let rawScore = 50;
+  if (totalFindings > 0) {
+    const passRatio = passed.length / totalFindings;
+    rawScore = Math.round(passRatio * 100) - Math.min(10, warnings.length * 2);
+  }
   rawScore = Math.max(0, Math.min(100, rawScore));
 
   return {

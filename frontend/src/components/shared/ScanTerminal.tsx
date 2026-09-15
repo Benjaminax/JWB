@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
-import { Copy, Check, Download, Play, Sparkles, RefreshCw, Trash2 } from 'lucide-react';
+import { Copy, Check, Play, Sparkles, RefreshCw, Trash2, Terminal } from 'lucide-react';
 
 export interface TerminalLine {
   text: string;
@@ -95,22 +95,18 @@ export function ScanTerminal({
       case 'help':
         outputLines.push({
           type: 'info',
-          text: `VS Code Integrated Terminal Reference:
-  fix / fix all          Invoke AI Copilot to remediate detected issues
-  scan / rerun           Trigger full repository compliance scan
-  export [json|txt]      Export terminal log buffer
-  clear                  Clear terminal scrollback buffer
-  help                   Show this help menu`,
+          text: `JWB Terminal Reference:\n  recommend / fix    Get AI-recommended fixes for detected issues\n  scan / rerun       Trigger full repository compliance scan\n  export [json|txt]  Export terminal log buffer\n  clear              Clear terminal scrollback buffer\n  help               Show this help menu`,
           timestamp: ts,
         });
         break;
 
       case 'fix':
       case 'remediate':
+      case 'recommend':
       case 'ai-fix':
         outputLines.push({
           type: 'info',
-          text: `🤖 AI Copilot analyzing workspace AST findings...`,
+          text: `Analyzing workspace findings to generate recommendations...`,
           timestamp: ts,
         });
         setCustomConsoleLogs(prev => [...prev, ...outputLines.slice(1)]);
@@ -123,19 +119,19 @@ export function ScanTerminal({
             const doneTs = new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
             setCustomConsoleLogs(prev => [
               ...prev,
-              { type: 'success', text: `✓ AI Remediation complete! Source files updated and verified.`, timestamp: doneTs }
+              { type: 'success', text: `✓ Recommendations generated. Review the AI panel for suggested fixes.`, timestamp: doneTs }
             ]);
           } catch (err: any) {
             const errTs = new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
             setCustomConsoleLogs(prev => [
               ...prev,
-              { type: 'error', text: `✗ AI Remediation error: ${err.message || 'Execution failed'}`, timestamp: errTs }
+              { type: 'error', text: `✗ Error: ${err.message || 'Execution failed'}`, timestamp: errTs }
             ]);
           } finally {
             setIsFixing(false);
           }
         } else {
-          outputLines.push({ type: 'warning', text: `AI Remediation handler active. Connect a workspace to execute.`, timestamp: ts });
+          outputLines.push({ type: 'warning', text: `Connect a workspace to generate recommendations.`, timestamp: ts });
           setIsFixing(false);
         }
         return;
@@ -145,7 +141,7 @@ export function ScanTerminal({
       case 'rescan':
         outputLines.push({
           type: 'info',
-          text: `🚀 Executing compliance scan across all 5 AF-HIT engines...`,
+          text: `Running compliance scan across all AF-HIT engines...`,
           timestamp: ts,
         });
         if (onRunScan) {
@@ -172,7 +168,7 @@ export function ScanTerminal({
       default:
         outputLines.push({
           type: 'error',
-          text: `bash: ${mainCmd}: command not found. Type "help" for commands.`,
+          text: `bash: ${mainCmd}: command not found. Type "help" for available commands.`,
           timestamp: ts,
         });
         break;
@@ -226,70 +222,221 @@ export function ScanTerminal({
     const parts = text.split(/(\b[\w/-]+\.(?:ts|tsx|js|jsx|py|json|md|yaml)\b|ERR-\d+|http[s]?:\/\/[^\s]+)/g);
     return parts.map((part, idx) => {
       if (/\b[\w/-]+\.(?:ts|tsx|js|jsx|py|json|md|yaml)\b/.test(part)) {
-        return <span key={idx} className="underline text-cyan-400 font-semibold cursor-pointer hover:text-cyan-300">{part}</span>;
+        return (
+          <span
+            key={idx}
+            className="underline cursor-pointer"
+            style={{ color: isDark ? '#e6e6e6' : '#424242', textDecorationColor: isDark ? 'rgba(255,255,255,0.3)' : 'rgba(0,0,0,0.3)' }}
+          >
+            {part}
+          </span>
+        );
       }
       if (/ERR-\d+/.test(part)) {
-        return <span key={idx} className="px-1 bg-red-950 text-red-400 rounded font-mono font-bold">{part}</span>;
+        return (
+          <span
+            key={idx}
+            className="px-1 rounded font-mono font-bold"
+            style={{
+              background: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)',
+              color: isDark ? '#f87171' : '#dc2626',
+            }}
+          >
+            {part}
+          </span>
+        );
       }
       if (/http[s]?:\/\/[^\s]+/.test(part)) {
-        return <a key={idx} href={part} target="_blank" rel="noreferrer" className="text-blue-400 underline hover:text-blue-300">{part}</a>;
+        return (
+          <a
+            key={idx}
+            href={part}
+            target="_blank"
+            rel="noreferrer"
+            style={{ color: isDark ? '#9ca3af' : '#6b7280', textDecoration: 'underline' }}
+          >
+            {part}
+          </a>
+        );
       }
       return part;
     });
   };
 
-  const typeColors: Record<TerminalLine['type'], string> = {
-    success: '#34d399',
-    warning: '#fbbf24',
-    error: '#f87171',
-    info: '#9ca3af',
-    system: '#60a5fa',
-  };
+  // Themed type colors that match the app palette
+  const typeColors: Record<TerminalLine['type'], string> = isDark
+    ? {
+        success: '#10b981',   // emerald — app success token
+        warning: '#f59e0b',   // amber — app warning token
+        error:   '#f87171',   // muted red
+        info:    '#9ca3af',   // muted gray — muted foreground token
+        system:  '#e6e6e6',   // foreground token
+      }
+    : {
+        success: '#059669',
+        warning: '#d97706',
+        error:   '#dc2626',
+        info:    '#6b7280',
+        system:  '#424242',
+      };
+
+  // Derived theme values
+  const bg           = isDark ? '#000000' : '#ffffff';
+  const border       = isDark ? 'rgba(255,255,255,0.08)' : '#eeeeee';
+  const promptUser   = isDark ? '#e6e6e6' : '#424242';
+  const promptPath   = isDark ? '#9ca3af' : '#757575';
+  const promptBranch = isDark ? '#9ca3af' : '#9e9e9e';
+  const inputColor   = isDark ? '#e6e6e6' : '#212121';
+  const cursorColor  = isDark ? '#ffffff' : '#000000';
+  const dimText      = isDark ? 'rgba(255,255,255,0.3)' : 'rgba(0,0,0,0.3)';
 
   return (
     <div
-      className={`w-full h-full flex flex-col flex-1 bg-[#1e1e1e] text-[#cccccc] font-mono text-xs select-none ${className}`}
+      className={`w-full h-full flex flex-col flex-1 ${className}`}
+      style={{ background: bg, fontFamily: "'Consolas', 'Cascadia Code', 'Fira Code', 'Monaco', monospace" }}
       onClick={() => inputRef.current?.focus()}
     >
-      {/* TERMINAL BUFFER CONTAINER */}
+      {/* ── Toolbar ── */}
       <div
-        ref={containerRef}
-        className="flex-1 w-full overflow-y-auto overflow-x-hidden p-3 space-y-1 custom-scrollbar cursor-text"
-        style={{
-          fontFamily: "'Consolas', 'Cascadia Code', 'Fira Code', 'Monaco', monospace",
-          lineHeight: '1.5',
-          background: isDark ? '#1e1e1e' : '#f3f3f3',
-          color: isDark ? '#cccccc' : '#222222',
-        }}
+        className="flex items-center justify-between px-4 py-2 shrink-0"
+        style={{ borderBottom: `1px solid ${border}` }}
       >
-        <div className="opacity-50 text-[11px] mb-2">
-          JWB Integrated Terminal v2.4.0 (bash) — Type <span className="text-cyan-400 font-bold">"fix"</span> for AI remediation or <span className="text-emerald-400 font-bold">"scan"</span> to rescan.
+        {/* Left: branding */}
+        <div className="flex items-center gap-2">
+          <Terminal size={12} style={{ color: dimText }} />
+          <span
+            className="text-[10px] uppercase tracking-widest font-semibold"
+            style={{ color: dimText, fontFamily: "'Inter Tight', 'Plus Jakarta Sans', sans-serif" }}
+          >
+            Terminal
+          </span>
         </div>
 
-        {allLines.map((line, i) => {
-          const color = typeColors[line.type];
-          return (
-            <div key={i} className="flex items-start gap-2 hover:bg-white/[0.04] px-1 rounded transition-colors">
-              {line.timestamp && (
-                <span className="text-[10px] shrink-0 pt-0.5 opacity-40">
-                  {line.timestamp}
-                </span>
-              )}
-              <span className="flex-1 whitespace-pre-wrap break-all" style={{ color: color || (isDark ? '#cccccc' : '#222222') }}>
-                {formatLogText(line.text)}
-              </span>
-            </div>
-          );
-        })}
+        {/* Right: action buttons */}
+        <div className="flex items-center gap-1">
+          {/* AI Recommend */}
+          <button
+            onClick={e => {
+              e.stopPropagation();
+              executeCommand('recommend all');
+            }}
+            disabled={isFixing}
+            title="Get AI-recommended fixes for detected compliance issues"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-semibold uppercase tracking-wider transition-all active:scale-95 disabled:opacity-40"
+            style={{
+              fontFamily: "'Inter Tight', 'Plus Jakarta Sans', sans-serif",
+              background: isDark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.05)',
+              color: isDark ? '#e6e6e6' : '#424242',
+              border: `1px solid ${border}`,
+            }}
+          >
+            {isFixing
+              ? <RefreshCw size={9} style={{ animation: 'terminal-spin 1s linear infinite' }} />
+              : <Sparkles size={9} />
+            }
+            <span>Recommend</span>
+          </button>
 
-        {/* AUTHENTIC INLINE BASH PROMPT (NO BOX/BORDER) */}
-        <div className="flex items-center gap-1.5 pt-1.5 mt-1 border-t border-white/5">
-          <span className="text-emerald-400 font-bold">user@jwb-ide</span>
-          <span className="text-gray-500">:</span>
-          <span className="text-cyan-400 font-bold">~/workspace</span>
-          <span className="text-purple-400 font-bold">(main)</span>
-          <span className="text-emerald-400 font-bold">$</span>
-          
+          {/* Scan */}
+          {onRunScan && (
+            <button
+              onClick={e => {
+                e.stopPropagation();
+                executeCommand('scan');
+              }}
+              disabled={isScanning}
+              title="Run compliance scan"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-semibold uppercase tracking-wider transition-all active:scale-95 disabled:opacity-40"
+              style={{
+                fontFamily: "'Inter Tight', 'Plus Jakarta Sans', sans-serif",
+                background: isDark ? '#ffffff' : '#000000',
+                color: isDark ? '#000000' : '#ffffff',
+              }}
+            >
+              {isScanning
+                ? <RefreshCw size={9} style={{ animation: 'terminal-spin 1s linear infinite' }} />
+                : <Play size={9} />
+              }
+              <span>Scan</span>
+            </button>
+          )}
+
+          {/* Divider */}
+          <div className="w-px h-4 mx-0.5" style={{ background: border }} />
+
+          {/* Clear */}
+          <button
+            onClick={e => {
+              e.stopPropagation();
+              executeCommand('clear');
+            }}
+            title="Clear console"
+            className="p-1.5 rounded-lg transition-colors"
+            style={{ color: dimText }}
+            onMouseEnter={e => (e.currentTarget.style.color = isDark ? '#e6e6e6' : '#212121')}
+            onMouseLeave={e => (e.currentTarget.style.color = dimText)}
+          >
+            <Trash2 size={11} />
+          </button>
+
+          {/* Copy logs */}
+          <button
+            onClick={e => {
+              e.stopPropagation();
+              handleCopyLogs();
+            }}
+            title="Copy terminal logs"
+            className="p-1.5 rounded-lg transition-colors"
+            style={{ color: dimText }}
+            onMouseEnter={e => (e.currentTarget.style.color = isDark ? '#e6e6e6' : '#212121')}
+            onMouseLeave={e => (e.currentTarget.style.color = dimText)}
+          >
+            {copied ? <Check size={11} style={{ color: '#10b981' }} /> : <Copy size={11} />}
+          </button>
+        </div>
+      </div>
+
+      {/* ── Log buffer ── */}
+      <div
+        ref={containerRef}
+        className="flex-1 w-full overflow-y-auto overflow-x-hidden px-4 py-3 space-y-0.5 cursor-text"
+        style={{ fontSize: '11px', lineHeight: '1.6', background: bg }}
+      >
+        {/* Hint line */}
+        <div className="mb-2 text-[10px]" style={{ color: dimText, fontFamily: "'Inter Tight', sans-serif" }}>
+          JWB Terminal v2.4.0 — type{' '}
+          <span style={{ color: isDark ? '#e6e6e6' : '#424242' }}>"recommend"</span>
+          {' '}or{' '}
+          <span style={{ color: isDark ? '#e6e6e6' : '#424242' }}>"scan"</span>
+        </div>
+
+        {allLines.map((line, i) => (
+          <div key={i} className="flex items-start gap-2.5 px-0.5 rounded transition-colors hover:bg-white/[0.02]">
+            {line.timestamp && (
+              <span className="text-[10px] shrink-0 pt-px" style={{ color: dimText, fontVariantNumeric: 'tabular-nums' }}>
+                {line.timestamp}
+              </span>
+            )}
+            <span
+              className="flex-1 whitespace-pre-wrap break-all"
+              style={{ color: typeColors[line.type] }}
+            >
+              {formatLogText(line.text)}
+            </span>
+          </div>
+        ))}
+
+        {/* ── Inline bash prompt ── */}
+        <div
+          className="flex items-center gap-1 pt-2 mt-1"
+          style={{ borderTop: `1px solid ${border}` }}
+        >
+          <span style={{ color: promptUser }}>user@jwb-ide</span>
+          <span style={{ color: dimText }}>:</span>
+          <span style={{ color: promptPath }}>~/workspace</span>
+          <span style={{ color: promptBranch }}> (main)</span>
+          <span style={{ color: promptUser }}> $</span>
+
           <input
             ref={inputRef}
             type="text"
@@ -297,76 +444,34 @@ export function ScanTerminal({
             onChange={e => setCommandInput(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder=""
-            className="flex-1 bg-transparent border-0 outline-none ring-0 shadow-none text-white font-mono text-xs p-0 m-0 focus:outline-none focus:ring-0 focus:border-0 focus:shadow-none"
+            className="flex-1 border-0 outline-none ring-0 shadow-none p-0 m-0 ml-1 focus:outline-none focus:ring-0"
+            style={{
+              background: 'transparent',
+              color: inputColor,
+              fontFamily: 'inherit',
+              fontSize: 'inherit',
+            }}
             autoCapitalize="off"
             autoComplete="off"
             spellCheck={false}
           />
 
+          {/* Blinking cursor */}
           <span
-            className="inline-block w-2 h-4 bg-emerald-400 rounded-sm shrink-0"
-            style={{ animation: 'terminal-blink 1s step-end infinite' }}
+            className="inline-block w-[7px] h-[14px] rounded-sm shrink-0"
+            style={{ background: cursorColor, animation: 'terminal-blink 1s step-end infinite', opacity: 0.8 }}
           />
-
-          {/* Minimal Floating Quick Action Buttons */}
-          <div className="flex items-center gap-1.5 ml-auto opacity-70 hover:opacity-100 transition-opacity">
-            <button
-              onClick={e => {
-                e.stopPropagation();
-                executeCommand('fix all');
-              }}
-              disabled={isFixing}
-              className="flex items-center gap-1 px-2 py-0.5 rounded bg-purple-600 hover:bg-purple-500 text-white font-bold text-[10px] shadow active:scale-95 disabled:opacity-50"
-              title="Invoke AI Copilot to fix compliance issues"
-            >
-              {isFixing ? <RefreshCw size={10} className="animate-spin" /> : <Sparkles size={10} className="text-amber-300" />}
-              <span>AI FIX</span>
-            </button>
-
-            {onRunScan && (
-              <button
-                onClick={e => {
-                  e.stopPropagation();
-                  executeCommand('scan');
-                }}
-                disabled={isScanning}
-                className="flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] shadow active:scale-95 disabled:opacity-50"
-                title="Run scan"
-              >
-                <Play size={10} />
-                <span>SCAN</span>
-              </button>
-            )}
-
-            <button
-              onClick={e => {
-                e.stopPropagation();
-                executeCommand('clear');
-              }}
-              className="p-1 text-gray-400 hover:text-white rounded hover:bg-white/10"
-              title="Clear Console"
-            >
-              <Trash2 size={12} />
-            </button>
-
-            <button
-              onClick={e => {
-                e.stopPropagation();
-                handleCopyLogs();
-              }}
-              className="p-1 text-gray-400 hover:text-white rounded hover:bg-white/10"
-              title="Copy Terminal Logs"
-            >
-              {copied ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-            </button>
-          </div>
         </div>
       </div>
 
       <style>{`
         @keyframes terminal-blink {
-          0%, 100% { opacity: 1; }
+          0%, 100% { opacity: 0.8; }
           50% { opacity: 0; }
+        }
+        @keyframes terminal-spin {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
         }
       `}</style>
     </div>

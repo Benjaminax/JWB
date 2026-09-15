@@ -112,7 +112,7 @@ export function DiffRemediation({ criterionLabel, justification, isDark, diffLin
         <div className="flex items-center gap-2">
           <span className="text-xs font-mono" style={{ color: '#10b981' }}>diff</span>
           <span className="text-xs" style={{ color: textMuted }}>
-            View suggested fix — {language}
+            View recommended fix — {language}
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -123,7 +123,7 @@ export function DiffRemediation({ criterionLabel, justification, isDark, diffLin
               style={{ background: isDark ? '#1f1f1f' : '#e5e5e5', color: textMuted }}
             >
               {copied ? <Check size={11} /> : <Copy size={11} />}
-              {copied ? 'Copied' : 'Copy fix'}
+              {copied ? 'Copied' : 'Copy recommended fix'}
             </button>
           )}
           {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}

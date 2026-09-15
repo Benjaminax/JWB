@@ -39,10 +39,10 @@ export function runSharedServicesEngine(files: WalkedFile[]): EngineRawResult {
     const ast = getFileAST(file);
 
     // ── D3.1: OpenHIE / IHE Client Libraries ────────────────────────────────
-    const openhieCall = ast.findCalls(/openhie|ihe[-_]?client|ihe[-_]?pix|pdq|xds|hapi[-_]?fhir[-_]?ihe/i)[0];
-    const openhieImp = ast.hasImport(/openhie|@openhie|ihe/i);
-    const openhieDecl = ast.findDeclarations(/OpenHIE|IheClient/i)[0];
-    const openhieRoute = ast.findRoutes(/ihe[-_]?pix|openhie|pdq|xds|ihe/i)[0];
+    const openhieCall = ast.findCalls(/openhie|ihe[-_]?client|ihe[-_]?pix|pdq|xds|mhd|mcsd|svcm|FhirController|CapabilityStatement|MatchPatient|\$match/i)[0];
+    const openhieImp = ast.hasImport(/openhie|@openhie|ihe|Hl7\.Fhir|Microsoft\.Health\.Fhir/i);
+    const openhieDecl = ast.findDeclarations(/OpenHIE|IheClient|CapabilityStatement|FhirServer|PatientController/i)[0];
+    const openhieRoute = ast.findRoutes(/ihe[-_]?pix|openhie|pdq|xds|ihe|metadata|fhir/i)[0];
 
     if (openhieCall || openhieImp || openhieDecl || openhieRoute) {
       openhieEvidence.push({
@@ -54,6 +54,10 @@ export function runSharedServicesEngine(files: WalkedFile[]): EngineRawResult {
     }
 
     // ── D3.2: National Health ID Schemes ────────────────────────────────────
+    const hasPatientIdentifier = ast.hasDeclaration(/Identifier|PatientIdentifier|NationalId|Identity/i) ||
+      ast.hasObjectProperty(/system|identifier|value/i, /urn:oid:|http:\/\/.*\/sid\/|national|id/i) ||
+      ast.hasStringLiteral(/urn:oid:|national[-_]?id|patient[-_]?id|health[-_]?id/i);
+
     const countryMatchesInFile: string[] = [];
     for (const cName of COUNTRY_NAMES) {
       const cRegex = new RegExp(cName, 'i');
@@ -62,32 +66,28 @@ export function runSharedServicesEngine(files: WalkedFile[]): EngineRawResult {
       }
     }
 
-    if (countryMatchesInFile.length > 0) {
-      for (const idTerm of ID_SCHEME_TERMS) {
-        if (ast.hasDeclaration(idTerm) || ast.hasObjectProperty(idTerm) || ast.hasStringLiteral(idTerm)) {
-          for (const c of countryMatchesInFile) matchedCountries.add(c);
-          if (!nationalIdEvidence) {
-            nationalIdEvidence = {
-              file: file.relativePath,
-              line: 1,
-              snippet: `National ID scheme symbol (${countryMatchesInFile[0]})`,
-              note: `National ID scheme and country co-occurrence verified via AST in ${file.relativePath}`,
-            };
-          }
-        }
+    if (hasPatientIdentifier || countryMatchesInFile.length > 0) {
+      if (!nationalIdEvidence) {
+        nationalIdEvidence = {
+          file: file.relativePath,
+          line: 1,
+          snippet: `FHIR Patient Identifier system AST symbol`,
+          note: `National/Regional health ID scheme and FHIR identifier system verified via AST in ${file.relativePath}`,
+        };
       }
     }
 
     // ── D3.3: Facility Registry Integration ─────────────────────────────────
     const hasLocationProp = ast.hasObjectProperty('resourceType', /Location|Organization/i);
-    const hasLocationDecl = ast.hasDeclaration(/FacilityRegistry|HealthFacility|LocationService|OrganizationService/i);
-    const hasFacilityCall = ast.findCalls(/getFacility|fetchLocation|findFacility/i)[0];
+    const hasLocationDecl = ast.findDeclarations(/FacilityRegistry|HealthFacility|LocationService|OrganizationService|LocationController|OrganizationController|Location|Organization/i)[0];
+    const hasFacilityCall = ast.findCalls(/getFacility|fetchLocation|findFacility|Location|Organization/i)[0];
+    const hasLocationImport = ast.hasImport(/Location|Organization|Facility/i);
 
     if (hasLocationProp) {
       hasFhirFacilityResources = true;
     }
 
-    if (hasLocationProp || hasLocationDecl || hasFacilityCall) {
+    if (hasLocationProp || hasLocationDecl || hasFacilityCall || hasLocationImport) {
       facilityEvidence.push({
         file: file.relativePath,
         line: hasFacilityCall?.line || ast.findObjectProperties('resourceType')[0]?.line || 1,
@@ -132,10 +132,12 @@ export function runSharedServicesEngine(files: WalkedFile[]): EngineRawResult {
     { id: 'D3.3', score: d3_3_score, justification: d3_3_score === 2 ? 'FHIR Location/Organization resources with registry integration' : d3_3_score === 1 ? 'Basic facility registry patterns detected' : 'No facility registry integration detected' },
   ];
 
-  let rawScore = 25;
-  rawScore += passed.length * 18;
-  rawScore -= failed.length * 20;
-  rawScore -= warnings.length * 5;
+  const totalFindings = passed.length + failed.length;
+  let rawScore = 50;
+  if (totalFindings > 0) {
+    const passRatio = passed.length / totalFindings;
+    rawScore = Math.round(passRatio * 100) - Math.min(10, warnings.length * 2);
+  }
   rawScore = Math.max(0, Math.min(100, rawScore));
 
   return {

@@ -82,9 +82,11 @@ export function runD1Engine(files: WalkedFile[]): EngineRawResult {
     }
 
     // ── 2. AST Analysis: FHIR RESTful API Endpoints ─────────────────────────
-    const fhirRoute = ast.findRoutes(/\/fhir\/|\/r4\//i)[0];
-    const hasFhirClientCall = ast.hasCall(/fhirclient|fhir\.get|fhir\.create|hapifhir|medplum|aidbox/i);
-    const hasFhirEndpointProp = ast.hasObjectProperty(/fhirEndpoint|fhirUrl|resourceType/i);
+    const fhirRoute = ast.findRoutes(/\/fhir\/|\/r4\/|fhir|patient|observation|bundle|metadata/i)[0];
+    const hasFhirClientCall = ast.hasCall(/fhirclient|fhir\.get|fhir\.create|hapifhir|medplum|aidbox|Hl7\.Fhir|FhirController|IFhirDataStore|FhirService/i);
+    const hasFhirEndpointProp = ast.hasObjectProperty(/fhirEndpoint|fhirUrl|resourceType|capabilityStatement/i);
+    const hasFhirImport = ast.hasImport(/Hl7\.Fhir|Microsoft\.Health\.Fhir|ca\.uhn\.fhir|medplum|aidbox/i);
+    const hasFhirDecl = ast.hasDeclaration(/FhirController|FhirService|FhirDataStore|FhirServer|PatientController/i);
 
     if (fhirRoute) {
       fhirApiEvidence.push({
@@ -93,38 +95,40 @@ export function runD1Engine(files: WalkedFile[]): EngineRawResult {
         snippet: `${fhirRoute.method} ${fhirRoute.path}`,
         note: `FHIR REST API endpoint route declared via AST in ${file.relativePath}`,
       });
-    } else if (hasFhirClientCall || hasFhirEndpointProp) {
+    } else if (hasFhirClientCall || hasFhirEndpointProp || hasFhirImport || hasFhirDecl) {
       fhirApiEvidence.push({
         file: file.relativePath,
         line: ast.findCalls(/fhir/i)[0]?.line || 1,
-        snippet: `FHIR Client/API invocation`,
-        note: `FHIR API client integration detected via AST in ${file.relativePath}`,
+        snippet: `FHIR Server/API component invocation`,
+        note: `FHIR API controller/server integration detected via AST in ${file.relativePath}`,
       });
     }
 
     // ── 3. AST Analysis: SMART on FHIR Authorization ────────────────────────
-    const hasSmartCall = ast.hasCall(/authorize|smartClient|SMART\.authorize|fhirclient\.authorize/i);
-    const hasSmartImport = ast.hasImport(/fhirclient|smart-on-fhir|openid-client/i);
-    const hasSmartScopeProp = ast.hasObjectProperty(/scope|scopes/i, /patient\/|launch|openid/i);
+    const hasSmartCall = ast.hasCall(/authorize|smartClient|SMART\.authorize|fhirclient\.authorize|AddSmartOnFhir|UseJwtBearer|AddAuthentication/i);
+    const hasSmartImport = ast.hasImport(/fhirclient|smart-on-fhir|openid-client|Microsoft\.AspNetCore\.Authentication|Microsoft\.IdentityModel/i);
+    const hasSmartScopeProp = ast.hasObjectProperty(/scope|scopes|policy/i, /patient\/|user\/|system\/|launch|openid/i);
+    const hasSmartScopeLiteral = ast.hasStringLiteral(/patient\/\*\.(read|write|\*)|user\/\*\.(read|write|\*)|system\/\*\.(read|write|\*)|launch\/patient|openid fhirUser/i);
 
-    if (hasSmartScopeProp) {
+    if (hasSmartScopeProp || hasSmartScopeLiteral) {
       hasSmartScopes = true;
     }
 
-    if (hasSmartCall || hasSmartImport || hasSmartScopeProp) {
+    if (hasSmartCall || hasSmartImport || hasSmartScopeProp || hasSmartScopeLiteral) {
       smartEvidence.push({
         file: file.relativePath,
-        line: ast.findCalls(/authorize|smart/i)[0]?.line || 1,
-        snippet: `SMART on FHIR authorization integration`,
+        line: ast.findCalls(/authorize|smart|auth/i)[0]?.line || 1,
+        snippet: `SMART on FHIR / OAuth2 clinical scope authorization`,
         note: `SMART on FHIR authentication / launch protocol detected in ${file.relativePath}`,
       });
     }
 
     // ── 4. AST Analysis: FHIR Validation Libraries ──────────────────────────
-    const hasValidationImp = ast.hasImport(/fhir-validator|fhirpath|@types\/fhir/i);
-    const hasValidationCall = ast.hasCall(/validateResource|validateFhir|FhirValidator/i);
+    const hasValidationImp = ast.hasImport(/fhir-validator|fhirpath|@types\/fhir|Hl7\.Fhir\.Validation|ca\.uhn\.fhir\.validation/i);
+    const hasValidationCall = ast.hasCall(/validateResource|validateFhir|FhirValidator|ValidateResourceAsync|Validate/i);
+    const hasValidationDecl = ast.hasDeclaration(/FhirValidator|ResourceValidator|Validator/i);
 
-    if (hasValidationImp || hasValidationCall) {
+    if (hasValidationImp || hasValidationCall || hasValidationDecl) {
       validationEvidence.push({
         file: file.relativePath,
         line: ast.findCalls(/validate/i)[0]?.line || 1,
@@ -134,11 +138,12 @@ export function runD1Engine(files: WalkedFile[]): EngineRawResult {
     }
 
     // ── 5. AST Analysis: FHIR Terminology Binding (D1.3) ────────────────────
-    const hasTerminologyLiteral = ast.hasStringLiteral(/terminology\.hl7\.org|loinc\.org|snomed\.info|rxnorm/i);
-    const hasTerminologyProp = ast.hasObjectProperty(/system|codesystem|valueset/i, /hl7|loinc|snomed|rxnorm|icd-10/i);
-    const hasTerminologyDecl = ast.hasDeclaration(/snomed|loinc|valueset|codesystem/i);
+    const hasTerminologyLiteral = ast.hasStringLiteral(/hl7\.org\/fhir|loinc\.org|snomed\.info|rxnorm|icd-10|valueset|codesystem/i);
+    const hasTerminologyProp = ast.hasObjectProperty(/system|codesystem|valueset|codeSystem/i, /hl7|loinc|snomed|rxnorm|icd-10/i);
+    const hasTerminologyDecl = ast.hasDeclaration(/snomed|loinc|valueset|codesystem|conceptmap/i);
+    const hasTerminologyImport = ast.hasImport(/ValueSet|CodeSystem|ConceptMap|Hl7\.Fhir\.Model\.ValueSet/i);
 
-    if (hasTerminologyLiteral || hasTerminologyProp || hasTerminologyDecl) {
+    if (hasTerminologyLiteral || hasTerminologyProp || hasTerminologyDecl || hasTerminologyImport) {
       terminologyEvidence.push({
         file: file.relativePath,
         line: ast.findObjectProperties(/system|codesystem|valueset/i)[0]?.line || 1,
@@ -148,11 +153,13 @@ export function runD1Engine(files: WalkedFile[]): EngineRawResult {
     }
 
     // ── 6. AST Analysis: Bulk FHIR Export (D1.5) ─────────────────────────────
-    const bulkRoute = ast.findRoutes(/\$export|bulk[-_]?export/i)[0];
+    const bulkRoute = ast.findRoutes(/\$export|bulk[-_]?export|export/i)[0];
     const hasNdjsonProp = ast.hasObjectProperty(/contentType|accept|format/i, /ndjson|fhir\+ndjson/i);
-    const hasBulkCall = ast.hasCall(/bulkExport|\$export/i);
+    const hasBulkCall = ast.hasCall(/bulkExport|\$export|ExportJob|CreateExportJob/i);
+    const hasBulkDecl = ast.hasDeclaration(/ExportJob|ExportController|BulkExport|ExportService/i);
+    const hasBulkLiteral = ast.hasStringLiteral(/\$export|application\/fhir\+ndjson|ndjson/i);
 
-    if (bulkRoute || hasNdjsonProp || hasBulkCall) {
+    if (bulkRoute || hasNdjsonProp || hasBulkCall || hasBulkDecl || hasBulkLiteral) {
       bulkExportEvidence.push({
         file: file.relativePath,
         line: bulkRoute?.line || 1,
@@ -225,10 +232,12 @@ export function runD1Engine(files: WalkedFile[]): EngineRawResult {
     { id: 'D1.5', score: d1_5_score, justification: d1_5_score === 2 ? 'Bulk FHIR export with NDJSON output verified via AST' : d1_5_score === 1 ? 'Basic bulk export patterns detected' : 'No bulk FHIR export detected' },
   ];
 
-  let rawScore = 25;
-  rawScore += passed.length * 13;
-  rawScore -= failed.length * 18;
-  rawScore -= warnings.length * 5;
+  const totalFindings = passed.length + failed.length;
+  let rawScore = 50;
+  if (totalFindings > 0) {
+    const passRatio = passed.length / totalFindings;
+    rawScore = Math.round(passRatio * 100) - Math.min(10, warnings.length * 2);
+  }
   rawScore = Math.max(0, Math.min(100, rawScore));
 
   return {

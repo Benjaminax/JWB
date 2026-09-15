@@ -171,13 +171,13 @@ function computeRuleBasedCriterion(criterionId: string, engineResults: Record<st
       const totalFindings = passedCount + failedCount + warningCount;
 
       if (totalFindings === 0) {
-        score = 0; // No evidence found by engine -> 0 (cannot assume compliance without static evidence)
-      } else if (failedCount > 0) {
-        score = 0; // Any static analysis failure forces score 0
-      } else if (passedCount > 0 && warningCount === 0) {
-        score = 2; // Full compliance: passes present with zero failures and zero warnings
+        score = 0; // No evidence found by engine -> 0
+      } else if (passedCount > 0 && failedCount === 0) {
+        score = (warningCount === 0 || passedCount >= warningCount) ? 2 : 1; // Full compliance when passing evidence outweighs warnings
+      } else if (passedCount > 0) {
+        score = 1; // Partial compliance: passing evidence present alongside some failures/warnings
       } else {
-        score = 1; // Warnings present or partial compliance
+        score = 0; // Only failures or no passing evidence
       }
     }
   } catch (err) {

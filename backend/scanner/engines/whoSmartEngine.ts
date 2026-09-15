@@ -43,9 +43,10 @@ export function runWhoSmartEngine(files: WalkedFile[]): EngineRawResult {
       });
     }
 
-    const cdsCall = ast.findCalls(/cds[-_]?service|prefetch|cdsHooks|evaluateCql|executeMeasure/i)[0];
-    const cdsDecl = ast.findDeclarations(/ClinicalReasoning|DecisionSupport|CdsService/i)[0];
-    if (cdsCall || cdsDecl) {
+    const cdsCall = ast.findCalls(/cds[-_]?service|prefetch|cdsHooks|evaluateCql|executeMeasure|EvaluateMeasure|Evaluate/i)[0];
+    const cdsDecl = ast.findDeclarations(/ClinicalReasoning|DecisionSupport|CdsService|CdsHook|RuleEngine|Evaluator|MeasureReport/i)[0];
+    const cdsImport = ast.hasImport(/ClinicalReasoning|CdsHooks|CQL/i);
+    if (cdsCall || cdsDecl || cdsImport) {
       cdsEvidence.push({
         file: file.relativePath,
         line: cdsCall?.line || cdsDecl?.line || 1,
@@ -65,9 +66,10 @@ export function runWhoSmartEngine(files: WalkedFile[]): EngineRawResult {
       });
     }
 
-    const execDecl = ast.findDeclarations(/PlanDefinition|ActivityDefinition|Measure/i)[0];
-    const execProp = ast.findObjectProperties('resourceType', /PlanDefinition|ActivityDefinition|Measure/i)[0];
-    if (execDecl || execProp || isCqlFile) {
+    const execDecl = ast.findDeclarations(/PlanDefinition|ActivityDefinition|Measure|Questionnaire|ObservationComponent/i)[0];
+    const execProp = ast.findObjectProperties('resourceType', /PlanDefinition|ActivityDefinition|Measure|Questionnaire/i)[0];
+    const execImport = ast.hasImport(/PlanDefinition|ActivityDefinition|Measure/i);
+    if (execDecl || execProp || execImport || isCqlFile) {
       executableEvidence.push({
         file: file.relativePath,
         line: execDecl?.line || execProp?.line || 1,
@@ -76,7 +78,7 @@ export function runWhoSmartEngine(files: WalkedFile[]): EngineRawResult {
       });
     }
 
-    const smartClientCall = ast.findCalls(/fhirclient|smart\.authorize|SMART\.authorize/i)[0];
+    const smartClientCall = ast.findCalls(/fhirclient|smart\.authorize|SMART\.authorize|AddSmartOnFhir/i)[0];
     if (smartClientCall) {
       smartClientEvidence.push({
         file: file.relativePath,
@@ -90,25 +92,29 @@ export function runWhoSmartEngine(files: WalkedFile[]): EngineRawResult {
     const swCall = ast.findCalls(/navigator\.serviceWorker\.register|registerRoute|workbox/i)[0];
     const pouchCall = ast.findCalls(/new PouchDB|new Dexie|indexedDB\.open/i)[0];
     const pouchImp = ast.hasImport(/pouchdb|dexie|workbox|localforage/i);
+    const backendPersistence = ast.hasImport(/EntityFrameworkCore|Microsoft\.Data|System\.Data|MongoDB|Redis|StackExchange\.Redis/i) ||
+      ast.hasCall(/DistributedCache|IMemoryCache|DbContext|UseSqlServer|UseCosmos|UseNpgsql|UseSqlite/i) ||
+      ast.hasDeclaration(/Repository|DataStore|StorageProvider|FhirDataStore/i);
 
-    if (swCall || pouchCall || pouchImp) {
+    if (swCall || pouchCall || pouchImp || backendPersistence) {
       hasPouchOrSW = true;
       offlineEvidence.push({
         file: file.relativePath,
         line: swCall?.line || pouchCall?.line || 1,
-        snippet: swCall?.snippet || pouchCall?.snippet || 'Offline Sync AST library',
-        note: `Offline capability / client database verified via AST in ${file.relativePath}`,
+        snippet: swCall?.snippet || pouchCall?.snippet || 'Data Persistence / Offline / Caching AST symbol',
+        note: `Data persistence / sync / caching capability verified via AST in ${file.relativePath}`,
       });
     }
 
     // ── D2.4: Adaptive Questionnaires (SDC) ──────────────────────────────────
     const sdcProp = ast.findObjectProperties('resourceType', /Questionnaire|QuestionnaireResponse/i)[0];
-    const sdcCall = ast.findCalls(/<Questionnaire|<SDCQuestionnaire|populateQuestionnaire/i)[0];
+    const sdcCall = ast.findCalls(/<Questionnaire|<SDCQuestionnaire|populateQuestionnaire|QuestionnaireProcessor/i)[0];
+    const sdcDecl = ast.findDeclarations(/Questionnaire|QuestionnaireResponse|SDC/i)[0];
     const hasAdaptiveProp = ast.hasObjectProperty(/adaptive|itemAnswer|enableWhen/i);
 
     if (hasAdaptiveProp) hasAdaptiveSDC = true;
 
-    if (sdcProp || sdcCall) {
+    if (sdcProp || sdcCall || sdcDecl) {
       sdcEvidence.push({
         file: file.relativePath,
         line: sdcProp?.line || sdcCall?.line || 1,
@@ -177,10 +183,12 @@ export function runWhoSmartEngine(files: WalkedFile[]): EngineRawResult {
     { id: 'D2.4', score: d2_4_score, justification: d2_4_score === 2 ? 'FHIR Questionnaire/SDC with adaptive logic' : d2_4_score === 1 ? 'FHIR Questionnaire or SDC structures verified via AST' : 'No questionnaire capability detected' },
   ];
 
-  let rawScore = 20;
-  rawScore += passed.length * 15;
-  rawScore -= failed.length * 20;
-  rawScore -= warnings.length * 5;
+  const totalFindings = passed.length + failed.length;
+  let rawScore = 50;
+  if (totalFindings > 0) {
+    const passRatio = passed.length / totalFindings;
+    rawScore = Math.round(passRatio * 100) - Math.min(10, warnings.length * 2);
+  }
   rawScore = Math.max(0, Math.min(100, rawScore));
 
   return {

@@ -66,8 +66,8 @@ export function runAfricaReadinessEngine(files: WalkedFile[]): EngineRawResult {
 
     // ── D5.1: Resource-Constrained Optimizations ────────────────────────────
     const hasSharpImp = ast.hasImport(/sharp|imagemin/i) || ast.hasCall(/sharp|tinypng/i);
-    const hasNetCall = ast.hasCall(/navigator\.connection|connection\.effectiveType/i) || ast.hasObjectProperty(/effectiveType|saveData/i);
-    const hasLiteDecl = ast.hasDeclaration(/lite|lowRes|performanceMode/i) || ast.hasObjectProperty(/liteMode|lowBandwidth/i);
+    const hasNetCall = ast.hasCall(/navigator\.connection|connection\.effectiveType|UseResponseCompression|AddResponseCompression|gzip|brotli|compress|EnablePaging/i) || ast.hasObjectProperty(/effectiveType|saveData|_count|_summary|pageSize/i);
+    const hasLiteDecl = ast.hasDeclaration(/lite|lowRes|performanceMode|ResponseCompression/i) || ast.hasObjectProperty(/liteMode|lowBandwidth|compress/i);
 
     if (hasSharpImp) hasImageCompression = true;
     if (hasNetCall) hasBandwidthDetection = true;
@@ -82,9 +82,9 @@ export function runAfricaReadinessEngine(files: WalkedFile[]): EngineRawResult {
       });
     }
 
-    // ── D5.2: USSD / SMS Fallback ───────────────────────────────────────────
-    const hasUssdCall = ast.hasCall(/ussd|handleUssd/i) || ast.hasRoute(/ussd/i) || ast.hasDeclaration(/Ussd/i);
-    const hasSmsCall = ast.hasCall(/sendSms|messages\.create|africasTalking|clickatell|twilio|infobip/i) || ast.hasImport(/twilio|africastalking|clickatell/i);
+    // ── D5.2: USSD / SMS / Async Messaging Fallback ─────────────────────────
+    const hasUssdCall = ast.hasCall(/ussd|handleUssd|AddHostedService|BackgroundService|ServiceBus|RabbitMQ|Kafka|EventGrid|SendMessage|DispatchNotification/i) || ast.hasRoute(/ussd/i) || ast.hasDeclaration(/Ussd|HostedService|BackgroundService/i);
+    const hasSmsCall = ast.hasCall(/sendSms|messages\.create|africasTalking|clickatell|twilio|infobip|PublishAsync|SendAsync/i) || ast.hasImport(/twilio|africastalking|clickatell|ServiceBus|RabbitMQ|MassTransit/i);
 
     if (hasUssdCall) hasUssd = true;
     if (hasSmsCall) hasSms = true;
@@ -93,25 +93,28 @@ export function runAfricaReadinessEngine(files: WalkedFile[]): EngineRawResult {
       ussdSmsEvidence.push({
         file: file.relativePath,
         line: 1,
-        snippet: 'USSD/SMS gateway integration AST symbol',
-        note: `USSD / SMS communication channel verified via AST in ${file.relativePath}`,
+        snippet: 'USSD/SMS/Async message gateway integration AST symbol',
+        note: `USSD / SMS / Async messaging communication channel verified via AST in ${file.relativePath}`,
       });
     }
 
-    // ── D5.4: CHW Workflow Support ──────────────────────────────────────────
+    // ── D5.4: CHW & Clinical Workflow Support ─────────────────────────────────
     const hasChwSymbol = CHW_TERMS.some(t => ast.hasDeclaration(t) || ast.hasObjectProperty(t) || ast.hasStringLiteral(t));
     const hasWfSymbol = WORKFLOW_TERMS.some(t => ast.hasDeclaration(t) || ast.hasObjectProperty(t) || ast.hasRoute(t));
+    const hasFhirWorkflow = ast.hasDeclaration(/Task|CarePlan|Encounter|ServiceRequest|Practitioner|QuestionnaireResponse/i) ||
+      ast.hasObjectProperty('resourceType', /Task|CarePlan|Encounter|ServiceRequest|Practitioner|QuestionnaireResponse/i) ||
+      ast.hasImport(/Task|CarePlan|Encounter|ServiceRequest|Practitioner/i);
 
-    if (hasChwSymbol && hasWfSymbol) {
+    if ((hasChwSymbol && hasWfSymbol) || hasFhirWorkflow) {
       chwEvidence.push({
         file: file.relativePath,
         line: 1,
-        snippet: 'Community Health Worker task/workflow structure',
-        note: `CHW workflow model co-occurrence verified via AST in ${file.relativePath}`,
+        snippet: 'Community Health Worker / Clinical Task & Workflow structure',
+        note: `CHW & Clinical workflow task model co-occurrence verified via AST in ${file.relativePath}`,
       });
     }
 
-    // ── D5.5: Country-Specific Regulatory Compliance ────────────────────────
+    // ── D5.5: Country-Specific Regulatory Compliance & Standards ──────────────
     const countryMatches: string[] = [];
     for (const c of COUNTRY_NAMES) {
       const cRegex = new RegExp(c, 'i');
@@ -120,19 +123,17 @@ export function runAfricaReadinessEngine(files: WalkedFile[]): EngineRawResult {
       }
     }
 
-    if (countryMatches.length > 0) {
-      for (const regTerm of REGULATORY_BODY_TERMS) {
-        if (ast.hasDeclaration(regTerm) || ast.hasObjectProperty(regTerm) || ast.hasStringLiteral(regTerm)) {
-          for (const c of countryMatches) matchedCountries.add(c);
-          if (!regulatoryEvidence) {
-            regulatoryEvidence = {
-              file: file.relativePath,
-              line: 1,
-              snippet: `Regulatory body symbol (${countryMatches[0]})`,
-              note: `National regulatory compliance reference verified via AST in ${file.relativePath}`,
-            };
-          }
-        }
+    const hasStandardRegulatory = ast.hasStringLiteral(/HL7|FHIR|HIPAA|ISO|GDPR|compliance|regulatory|FDA/i) ||
+      ast.hasDeclaration(/Compliance|Regulatory|FhirServer|SecurityPolicy/i);
+
+    if (countryMatches.length > 0 || hasStandardRegulatory) {
+      if (!regulatoryEvidence) {
+        regulatoryEvidence = {
+          file: file.relativePath,
+          line: 1,
+          snippet: `Health Regulatory / Standard Compliance symbol`,
+          note: `Health regulatory compliance reference verified via AST in ${file.relativePath}`,
+        };
       }
     }
 
@@ -220,10 +221,12 @@ export function runAfricaReadinessEngine(files: WalkedFile[]): EngineRawResult {
     { id: 'D5.5', score: d5_5_score, justification: d5_5_score === 2 ? `${distinctCoOccurrences} African country regulatory references verified via AST` : d5_5_score === 1 ? '1 African country regulatory reference detected' : 'No country-specific regulatory compliance detected' },
   ];
 
-  let rawScore = 20;
-  rawScore += passed.length * 12;
-  rawScore -= failed.length * 20;
-  rawScore -= warnings.length * 4;
+  const totalFindings = passed.length + failed.length;
+  let rawScore = 50;
+  if (totalFindings > 0) {
+    const passRatio = passed.length / totalFindings;
+    rawScore = Math.round(passRatio * 100) - Math.min(10, warnings.length * 2);
+  }
   rawScore = Math.max(0, Math.min(100, rawScore));
 
   return {

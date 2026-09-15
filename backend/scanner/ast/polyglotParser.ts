@@ -269,7 +269,22 @@ export function parsePolyglot(content: string, filePath: string): ParsedFileCont
       continue;
     }
 
-    // 2. Class / Interface / Struct declarations
+    // 2. Route Annotations / Attributes (C# ASP.NET Core & Java Spring)
+    // e.g. [Route("fhir/Patient")], [HttpGet("{id}")], [HttpPost], @GetMapping("/fhir/Patient"), [Authorize(Policy = "...")]
+    const csharpRouteMatch = codePart.match(/\[(?:Http(Get|Post|Put|Delete|Patch)|Route|Authorize)\s*(?:\(\s*["']?([^"']+)["']?\s*\))?\]/i);
+    const javaRouteMatch = codePart.match(/@(Get|Post|Put|Delete|Patch|Request)Mapping\s*(?:\(\s*["']?([^"']+)["']?\s*\))?/i);
+    const routeMatch = csharpRouteMatch || javaRouteMatch;
+    if (routeMatch) {
+      const verb = (routeMatch[1] || 'GET').toUpperCase() as any;
+      const pathVal = routeMatch[2] || '/';
+      context.routes.push({
+        method: verb === 'REQUEST' ? 'GET' : verb,
+        path: pathVal,
+        line: lineNum,
+      });
+    }
+
+    // 3. Class / Interface / Struct declarations
     const declMatch = codePart.match(/(?:class|interface|struct|enum|record)\s+([a-zA-Z0-9_]+)/);
     if (declMatch) {
       context.declarations.push({
@@ -279,8 +294,8 @@ export function parsePolyglot(content: string, filePath: string): ParsedFileCont
       });
     }
 
-    // 3. Method / Function calls
-    const callMatches = codePart.matchAll(/([a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)+)\s*\(/g);
+    // 4. Method / Function calls (e.g. _logger.LogInformation(...), logger.info(...), Aes.Create(...), Log.Write(...))
+    const callMatches = codePart.matchAll(/([_a-zA-Z0-9]+(?:\.[_a-zA-Z0-9]+)+)\s*\(/g);
     for (const cm of callMatches) {
       const callee = cm[1];
       const parts = callee.split('.');
@@ -294,8 +309,21 @@ export function parsePolyglot(content: string, filePath: string): ParsedFileCont
       });
     }
 
-    // 4. String literals
-    const strMatches = codePart.matchAll(/['"]([^'"]{2,})['"]/g);
+    // Also match C# / Java direct method calls like LogInformation(...), LogError(...), Audit(...)
+    const directLogMatch = codePart.match(/\b(LogInformation|LogError|LogWarning|LogDebug|AuditLog|AuditTrace|LogCritical)\s*\(/);
+    if (directLogMatch) {
+      context.calls.push({
+        callee: `logger.${directLogMatch[1]}`,
+        object: 'logger',
+        property: directLogMatch[1],
+        argsCount: 1,
+        line: lineNum,
+        snippet: codePart,
+      });
+    }
+
+    // 5. String literals (including C# @"" and $"" strings)
+    const strMatches = codePart.matchAll(/@?\$?["']([^"']{2,})["']/g);
     for (const sm of strMatches) {
       context.stringLiterals.push({
         value: sm[1],

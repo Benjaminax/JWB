@@ -85,11 +85,12 @@ const fetchWithRefresh = async (url: string, options: any) => {
 };
 
 export const api = {
-  post: async (endpoint: string, body?: any) => {
+  post: async (endpoint: string, body?: any, options?: RequestInit) => {
     console.log('[API] POST request:', endpoint, body);
     const response: any = await fetchWithRefresh(`${API_URL}${endpoint}`, {
       method: 'POST',
-      body: body ? JSON.stringify(body) : undefined
+      body: body ? JSON.stringify(body) : undefined,
+      ...options
     });
     
     console.log('[API] POST response status:', response.status);
@@ -103,9 +104,10 @@ export const api = {
     return response.json();
   },
   
-  get: async (endpoint: string) => {
+  get: async (endpoint: string, options?: RequestInit) => {
     const response: any = await fetchWithRefresh(`${API_URL}${endpoint}`, {
-      method: 'GET'
+      method: 'GET',
+      ...options
     });
     
     if (!response.ok) {

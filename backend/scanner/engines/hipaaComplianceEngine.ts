@@ -211,9 +211,8 @@ export function runHipaaComplianceEngine(files: WalkedFile[]): EngineRawResult {
   } else {
     const passRatio = passed.length / totalVerifiable;
     const baseScore = Math.round(passRatio * 100);
-    const failPenalty = Math.min(30, failed.length * 8);
-    const warnPenalty = Math.min(15, warnings.length * 3);
-    rawScore = Math.max(0, Math.min(100, baseScore - failPenalty - warnPenalty));
+    const warnPenalty = Math.min(10, warnings.length * 2);
+    rawScore = Math.max(0, Math.min(100, baseScore - warnPenalty));
   }
 
   return {

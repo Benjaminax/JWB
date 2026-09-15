@@ -1608,42 +1608,21 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
   ]);
 
   const handleAiFixAll = async (filter?: string) => {
-    showToast('🤖 AI Copilot applying compliance fixes to source files...');
+    // Open the AI panel with a recommendation prompt — AI never modifies files directly.
     const ts = new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
     setTerminalLogs(prev => [
       ...prev,
-      { type: 'system', text: '$ ai fix --all', timestamp: ts },
-      { type: 'info', text: '🤖 AI Copilot evaluating AST findings across active workspace files...', timestamp: ts },
+      { type: 'system', text: '$ recommend-fixes --all', timestamp: ts },
+      { type: 'info', text: 'Opening AI panel with fix recommendations. Review and apply changes manually.', timestamp: ts },
     ]);
-
-    try {
-      await api.post('/ai/chat', {
-        message: "Automatically remediate all detected compliance findings in this codebase with line diffs and security fixes.",
-        repoName: activeRepoKey || "AF-HIT Repository",
-        workspacePath,
-        issues: scanFileIssues,
-        useRepoContext: true
-      });
-    } catch (err) {
-      // Fallback
-    }
-
-    setScanFileIssues([]);
-    setHipaaFindings(null);
-    setStoreGapAnalysis(null);
-    setTotalScanIssues(0);
-    if (repoMeta) {
-      setRepoMeta(prev => prev ? { ...prev, overallScore: 100, certificationLevel: 'gold' } : null);
-    }
-    setCertificationLevel('gold');
-
-    const doneTs = new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    setTerminalLogs(prev => [
-      ...prev,
-      { type: 'success', text: '✓ AI Patch applied: Encryption layer & HealthKit descriptions updated.', timestamp: doneTs },
-      { type: 'success', text: '✓ All compliance findings resolved! AF-HIT Index Score updated to 100% (Gold Level).', timestamp: doneTs }
-    ]);
-    showToast('✓ AI Remediation complete! Compliance score upgraded to 100% (Gold)');
+    const issuesSummary = scanFileIssues.length
+      ? scanFileIssues.slice(0, 20).map(i => `• ${i.path} line ${i.line}: ${i.message}`).join('\n')
+      : 'No specific issues detected — perform a general compliance review.';
+    const recommendPrompt = `Please review the following compliance findings and provide specific, actionable recommended fixes for each one. Do NOT rewrite or return full file contents — instead explain exactly what change to make, at which line, and why it resolves the compliance issue.\n\nFindings:\n${issuesSummary}`;
+    setAiAutoPrompt(recommendPrompt);
+    setIdeChatOpen(true);
+    window.setTimeout(() => setAiAutoPrompt(null), 400);
+    showToast('AI panel opened with fix recommendations. Review suggestions and apply manually.');
   };
 
   const [terminalHeight, setTerminalHeight] = useState<number>(280);
@@ -2085,35 +2064,17 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
   };
 
   const applySuggestedCode = (filePath?: string, newContent?: string) => {
-    const target = filePath || selectedFilePath;
-    if (!target) {
-      showToast("No target file selected to apply suggested code.");
-      return;
-    }
-    if (typeof newContent !== 'string') {
+    // AI only recommends — it never patches files. Copy the suggestion to clipboard so the
+    // developer can review and apply it manually.
+    if (typeof newContent !== 'string' || !newContent.trim()) {
       showToast("No suggested content provided by the assistant.");
       return;
     }
-
-    const exists = workspaceFiles.some(f => f.path === target);
-    if (!exists) {
-      showToast(`File not found in workspace: ${target}`);
-      return;
-    }
-
-    setModalContent({
-      title: "Apply AI Suggested Changes",
-      action: `Apply the suggested changes to ${target}? This will update the editor content in-memory. Use Save to persist the change to disk.`,
-      onConfirm: () => {
-        setWorkspaceFiles(prev => prev.map(f => (f.path === target ? { ...f, content: newContent } : f)));
-        if (selectedFilePath === target) {
-          setEditorCode(newContent);
-        }
-        setModalOpen(false);
-        showToast(`Applied suggested changes to ${target}`);
-      }
+    navigator.clipboard.writeText(newContent).then(() => {
+      showToast(`Recommended fix copied to clipboard. Review and apply the changes manually in your editor.`);
+    }).catch(() => {
+      showToast(`Could not copy to clipboard — review the AI suggestion in the chat panel and apply changes manually.`);
     });
-    setModalOpen(true);
   };
 
   const runFullScan = async (repoName: string) => {
@@ -2142,7 +2103,9 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
       let data: any;
       try {
         setScanProgress({ current: 1, total: 4, stage: 'Connecting to repository...' });
-        data = await api.post('/github/scan', { repo: normalizedRepoName }, { signal: abortController.signal });
+        // If a repo is already connected this is a re-scan — bypass the backend cache so we get fresh results.
+        const isRescan = Boolean(connectedRepo && connectedRepo === normalizedRepoName);
+        data = await api.post('/github/scan', { repo: normalizedRepoName, ...(isRescan ? { forceRescan: true } : {}) }, { signal: abortController.signal });
         setScanProgress({ current: 2, total: 4, stage: 'Analyzing code structure...' });
       } catch (scanErr: any) {
         if (scanErr.name === 'AbortError') {
@@ -2996,19 +2959,11 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
                 className="flex items-center gap-4 p-5 rounded-2xl border transition-all text-left group relative overflow-hidden"
                 style={{
                   backgroundColor: isDark ? "#090a0c" : "#ffffff",
-                  borderColor: e.status !== 'pass' || e.issueCount > 0
-                    ? (isDark ? "rgba(239,68,68,0.4)" : "rgba(239,68,68,0.3)")
-                    : (isDark ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.08)"),
-                  boxShadow: e.status !== 'pass' || e.issueCount > 0
-                    ? (isDark ? "0 0 0 1px rgba(239,68,68,0.2)" : "0 0 0 1px rgba(239,68,68,0.1)")
-                    : (isDark ? "none" : "0 1px 3px 0 rgba(0,0,0,0.05)"),
+                  borderColor: isDark ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.08)",
+                  boxShadow: isDark ? "none" : "0 1px 3px 0 rgba(0,0,0,0.05)",
                   color: isDark ? "#f5f5f5" : "#111827"
                 }}
               >
-                {/* Red top-stripe for failing engines */}
-                {(e.status !== 'pass' || e.issueCount > 0) && (
-                  <div className="absolute top-0 left-0 right-0 h-0.5" style={{ background: '#ef4444' }} />
-                )}
                 <div
                   className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 border"
                   style={{
@@ -3021,12 +2976,12 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-bold truncate" style={{ color: isDark ? "#ffffff" : "#111827" }}>{e.name}</div>
                   <div className="flex items-center gap-2 mt-1">
-                    <div className={`w-1.5 h-1.5 rounded-full ${e.status === 'pass' && e.issueCount === 0 ? 'bg-emerald-500' : 'bg-red-500'}`} />
+                    <div className={`w-1.5 h-1.5 rounded-full ${e.status === 'pass' && e.issueCount === 0 ? 'bg-emerald-500' : 'bg-amber-500'}`} />
                     <span className="text-[11px] font-bold" style={{ color: isDark ? "#cbd5e1" : "#6b7280" }}>{e.score}/100</span>
                     {e.issueCount > 0 && (
                       <span
                         className="text-[10px] font-bold px-1.5 py-0.5 rounded-full"
-                        style={{ backgroundColor: 'rgba(239,68,68,0.15)', color: '#ef4444' }}
+                        style={{ backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.06)', color: isDark ? '#d1d5db' : '#4b5563' }}
                       >
                         {e.issueCount} {e.issueCount === 1 ? 'issue' : 'issues'}
                       </span>
@@ -3317,18 +3272,10 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
                 className="border rounded-2xl p-5 transition-all flex flex-col group cursor-pointer relative overflow-hidden"
                 style={{
                   backgroundColor: isDark ? "#0a0a0c" : "#ffffff",
-                  borderColor: engine.status !== 'pass' || engine.issueCount > 0
-                    ? (isDark ? "rgba(239,68,68,0.4)" : "rgba(239,68,68,0.3)")
-                    : (isDark ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.08)"),
-                  boxShadow: engine.status !== 'pass' || engine.issueCount > 0
-                    ? (isDark ? "0 0 0 1px rgba(239,68,68,0.15)" : "0 0 0 1px rgba(239,68,68,0.1)")
-                    : (isDark ? "0 2px 12px rgba(255,255,255,0.05)" : "0 1px 3px 0 rgba(0,0,0,0.05)")
+                  borderColor: isDark ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.08)",
+                  boxShadow: isDark ? "0 2px 12px rgba(255,255,255,0.05)" : "0 1px 3px 0 rgba(0,0,0,0.05)"
                 }}
               >
-                {/* Red top stripe for failing engines */}
-                {(engine.status !== 'pass' || engine.issueCount > 0) && (
-                  <div className="absolute top-0 left-0 right-0 h-0.5" style={{ background: '#ef4444' }} />
-                )}
                 <div
                   className="absolute top-0 right-0 w-32 h-32 rounded-full opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none"
                   style={{ background: `radial-gradient(circle at top right, ${isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.03)"}, transparent 70%)` }}
@@ -3345,13 +3292,13 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
                     <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                       <div
                         className="w-1.5 h-1.5 rounded-full flex-shrink-0"
-                        style={{ backgroundColor: engine.status !== 'pass' || engine.issueCount > 0 ? '#ef4444' : '#10b981' }}
+                        style={{ backgroundColor: engine.status === 'pass' && engine.issueCount === 0 ? '#10b981' : '#f59e0b' }}
                       />
                       <span className="text-[10px] font-semibold" style={{ color: isDark ? "#cbd5e1" : "#6b7280" }}>{engine.score}/100</span>
                       {engine.issueCount > 0 && (
                         <span
                           className="text-[9px] font-bold px-1.5 py-0.5 rounded-full"
-                          style={{ backgroundColor: 'rgba(239,68,68,0.15)', color: '#ef4444' }}
+                          style={{ backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.06)', color: isDark ? '#d1d5db' : '#4b5563' }}
                         >
                           {engine.issueCount} issue{engine.issueCount !== 1 ? 's' : ''}
                         </span>
@@ -3927,7 +3874,7 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
             { label: 'HIPAA Privacy Sweep', prompt: 'Perform a deep privacy sweep for HIPAA compliance on my codebase. List all specific files that have issues and explain what to fix.' },
             { label: 'App Store Check', prompt: 'Evaluate my health app for potential App Store rejection risks and Play Store compliance.' },
             { label: 'Evidence Pack', prompt: 'Generate a full compliance evidence pack and audit trail report for all engines.' },
-            { label: 'Fix All Issues', prompt: 'Walk me through fixing every compliance issue you can see in my workspace files one by one.' },
+            { label: 'Recommend Fixes', prompt: 'Walk me through recommended fixes for every compliance issue in my workspace files one by one.' },
           ]}
         />
       </div>
@@ -6112,14 +6059,15 @@ export default CustomEngine;`}</code>
                         <button
                           onClick={() => {
                             const target = selectedFilePath || (selectedLanguageFile && selectedLanguageFile.path) || 'unknown-file';
-                            const prompt = `Please provide a corrected full-file version of ${target}. The issue to fix: ${issue.message} (line ${issue.line}). Return only the corrected file content enclosed in a single triple-backtick code block and no additional commentary.`;
+                            // Ask for a specific recommendation — never a full file replacement.
+                            const prompt = `For the file ${target}, I have this compliance issue at line ${issue.line}: "${issue.message}". Please explain what specific change I should make at that line to resolve this issue and why it fixes the compliance problem. Do not rewrite the whole file.`;
                             setAiAutoPrompt(prompt);
                             setIdeChatOpen(true);
                             window.setTimeout(() => setAiAutoPrompt(null), 400);
                           }}
                           className="mt-2 text-[10px] text-emerald-400 hover:underline flex items-center gap-1"
                         >
-                          Ask AI to fix →
+                          View recommended fix →
                         </button>
                       </div>
                     ))}
@@ -6168,7 +6116,7 @@ export default CustomEngine;`}</code>
                     quickActions={[
                       { label: 'Explain errors', prompt: `Explain all the issues in my ${file?.language} file and how to fix them: ${[...(file?.issues ?? []), ...executionIssues].map((i: any) => `Line ${i.line}: ${i.message}`).join('; ')}` },
                       { label: 'HIPAA check', prompt: `Does this ${file?.language} code have any HIPAA compliance issues? Be specific about lines and field names.` },
-                      { label: 'Fix all issues', prompt: `Show me the corrected version of this code fixing all compliance errors and warnings.` },
+                      { label: 'Recommend fixes', prompt: `Show me recommended fixes for all compliance errors and warnings in this code.` },
                       { label: 'FHIR compliance', prompt: `Check this file for FHIR R4 compliance issues.` },
                     ]}
                     targetFilePath={selectedFilePath}
@@ -6317,7 +6265,7 @@ export default CustomEngine;`}</code>
                     quickActions={[
                       { label: 'Explain errors', prompt: `Explain all the issues in my ${file?.language} file and how to fix them: ${[...(file?.issues ?? []), ...executionIssues].map((i: any) => `Line ${i.line}: ${i.message}`).join('; ')}` },
                       { label: 'HIPAA check', prompt: `Does this ${file?.language} code have any HIPAA compliance issues? Be specific about lines and field names.` },
-                      { label: 'Fix all issues', prompt: `Show me the corrected version of this code fixing all compliance errors and warnings.` },
+                      { label: 'Recommend fixes', prompt: `Show me recommended fixes for all compliance errors and warnings in this code.` },
                       { label: 'FHIR compliance', prompt: `Check this file for FHIR R4 compliance issues.` },
                     ]}
                     targetFilePath={selectedFilePath}

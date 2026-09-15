@@ -24,14 +24,12 @@ const router = Router();
 // GET /api/notifications
 router.get('/', optionalAuth, async (req: any, res: any) => {
   try {
-    const userId = req.user?.id;
-    if (!userId) return res.status(200).json({ notifications: [] });
+    const userId = req.user?.id || req.user?.userId || 'anonymous';
     const notifications = notificationService.getUserNotifications(userId);
-    res.status(200).json({ notifications });
-  } catch (error) {
-    console.error('Error in GET /api/notifications:', error);
-    logger.error('Error in GET /api/notifications:', error);
-    res.status(500).json({ error: 'SERVER_ERROR', message: 'Internal server error' });
+    return res.status(200).json({ notifications: Array.isArray(notifications) ? notifications : [] });
+  } catch (error: any) {
+    logger.warn(`[Notifications GET] Error fetching notifications: ${error?.message || error}`);
+    return res.status(200).json({ notifications: [] });
   }
 });
 

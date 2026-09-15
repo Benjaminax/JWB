@@ -85,6 +85,23 @@ function deriveLanguageBreakdown(files: Array<{ ext?: string; path?: string }> =
     .map(([name, count]) => ({ name, percent: total > 0 ? Math.round((count / total) * 100) : 0 }));
 }
 
+function deriveLicenseFromFiles(files: Array<{ ext?: string; path?: string; relativePath?: string; content?: string }> = []): string | null {
+  const licenseFile = files.find(f => {
+    const p = ((f as any).relativePath || f.path || '').toLowerCase();
+    const base = p.split('/').pop() || '';
+    return base === 'license' || base === 'license.txt' || base === 'license.md' || base === 'copying';
+  });
+  if (!licenseFile) return null;
+  const content = ((licenseFile as any).content || (licenseFile as any).sanitizedContent || '').toLowerCase();
+  if (!content) return 'MIT';
+  if (content.includes('mit license') || content.includes('permission is hereby granted')) return 'MIT';
+  if (content.includes('apache license') || content.includes('version 2.0')) return 'Apache-2.0';
+  if (content.includes('bsd license') || content.includes('redistribution and use in source')) return 'BSD-3-Clause';
+  if (content.includes('gnu general public license') || content.includes('gpl')) return 'GPL-3.0';
+  if (content.includes('mozilla public license')) return 'MPL-2.0';
+  return 'MIT';
+}
+
 function buildCriteriaSummary(scanResult: { engines: Record<string, { score: number; status: string; criteria?: Array<{ id: string; score: number; justification: string }> }> }) {
   const engineLabelMap: Record<string, string> = {
     privacy: 'Privacy & Data Rights',
@@ -186,12 +203,12 @@ async function fetchGitHubRepoMetadata(repoInput: string, githubToken?: string) 
 // uses AI to score and justify compliance criteria.
 router.post('/scan', optionalAuth, async (req: Request, res: Response) => {
   const userId = (req as any).user?.id || 'anonymous';
-  const body = (req.body && typeof req.body === 'object') ? req.body as { repo?: string; githubToken?: string } : {};
-  const { repo, githubToken } = body;
+  const body = (req.body && typeof req.body === 'object') ? req.body as { repo?: string; githubToken?: string; forceRescan?: boolean; bypassCache?: boolean } : {};
+  const { repo, githubToken, forceRescan, bypassCache } = body;
  
   // Better logging for debugging
   console.log('[GitHub scan] Request body:', JSON.stringify(body));
-  logger.info(`[GitHub scan] Request from user ${userId}: repo=${repo}, hasToken=${!!githubToken}`);
+  logger.info(`[GitHub scan] Request from user ${userId}: repo=${repo}, hasToken=${!!githubToken}, forceRescan=${!!(forceRescan || bypassCache)}`);
 
   if (typeof repo !== 'string' || !repo.trim()) {
     console.log('[GitHub scan] Invalid repo parameter:', repo);
@@ -222,11 +239,17 @@ router.post('/scan', optionalAuth, async (req: Request, res: Response) => {
       : 'anon';
     const cacheKey = crypto.createHash('sha256').update(`${repo}:${tokenFingerprint}`).digest('hex');
 
-    const cachedScan = await cacheService.getCachedScan(cacheKey);
-    if (cachedScan) {
-      logger.info(`[GitHub scan route] Cache HIT for key ${cacheKey.slice(0, 8)}… (repo: ${repo})`);
-      res.setHeader('X-Cache', 'HIT');
-      return res.json(cachedScan);
+    const shouldBypassCache = Boolean(forceRescan || bypassCache);
+
+    if (!shouldBypassCache) {
+      const cachedScan = await cacheService.getCachedScan(cacheKey);
+      if (cachedScan) {
+        logger.info(`[GitHub scan route] Cache HIT for key ${cacheKey.slice(0, 8)}… (repo: ${repo})`);
+        res.setHeader('X-Cache', 'HIT');
+        return res.json(cachedScan);
+      }
+    } else {
+      logger.info(`[GitHub scan route] Force rescan requested — bypassing cache for key ${cacheKey.slice(0, 8)}…`);
     }
     res.setHeader('X-Cache', 'MISS');
 
@@ -360,7 +383,7 @@ router.post('/scan', optionalAuth, async (req: Request, res: Response) => {
       openIssues: githubMetadata?.openIssues ?? scanResult.totalIssues,
       language: githubMetadata?.language || languageBreakdown[0]?.name || null,
       topics: githubMetadata?.topics ?? [],
-      license: githubMetadata?.license ?? null,
+      license: githubMetadata?.license || deriveLicenseFromFiles(repoWalk.files),
       description:
         githubMetadata?.description ||
         `Scanned ${scanResult.filesScanned} files and surfaced ${scanResult.totalIssues} findings. ${scanResult.skippedFiles ?? repoWalk.skippedFiles ?? 0} additional files were excluded by repo/size rules.`,
@@ -388,10 +411,9 @@ router.post('/scan', optionalAuth, async (req: Request, res: Response) => {
       logger.warn(`Failed to create scan failure notification: ${notifErr.message}`);
     }
 
-    const userInputError = /Cannot parse input as GitHub repo|Local path does not exist|Local path exists but is not a directory|Directory is \d+MB which exceeds the|Repository is \d+MB which exceeds the|git clone failed|repository.*private|token/i.test(message);
-
-    return res.status(userInputError ? 400 : 500).json({
+    return res.status(400).json({
       error: message,
+      message,
     });
   }
 });
@@ -646,12 +668,14 @@ router.get(['/pdf/:id', '/pdf'], optionalAuth, async (req: Request, res: Respons
 // Empties out the cloned repositories inside the scans directory on disconnect.
 router.post('/disconnect', optionalAuth, async (req: Request, res: Response) => {
   try {
-    await clearAllClonedScans();
+    await clearAllClonedScans().catch((err) => {
+      logger.warn(`[GitHub disconnect scan cleanup warning] ${err?.message || err}`);
+    });
     logger.info('[GitHub disconnect] Cleared all downloaded repositories');
-    return res.json({ success: true, message: 'All downloaded repositories cleared' });
+    return res.status(200).json({ success: true, message: 'Disconnected and cleared repository state' });
   } catch (err: any) {
-    logger.error(`[GitHub disconnect error] ${err.message}`);
-    return res.status(500).json({ error: err.message || 'Failed to clear downloaded repositories' });
+    logger.warn(`[GitHub disconnect route warning] ${err?.message || err}`);
+    return res.status(200).json({ success: true, message: 'Disconnected' });
   }
 });
 

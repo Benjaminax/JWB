@@ -44,7 +44,7 @@ interface AiChatPanelProps {
   persistenceKey?: string;
   /** Target file path (when chat is focused on a single file) */
   targetFilePath?: string | null;
-  /** Callback invoked when the assistant suggests a full-file correction and user accepts it */
+  /** Callback kept for API compatibility but AI never patches files — suggestions are copy-only */
   onApplyCodeSuggestion?: (filePath: string, newContent: string) => void;
   /** If provided, automatically send this prompt once when the component mounts or the value changes */
   autoPrompt?: string | null;
@@ -52,9 +52,8 @@ interface AiChatPanelProps {
   lightMode?: boolean;
 }
 
-function MessageBubble({ msg, compact, targetFilePath, onApplyCodeSuggestion, lightMode }: { msg: ChatMessage; compact: boolean; targetFilePath?: string | null; onApplyCodeSuggestion?: (filePath: string, newContent: string) => void; lightMode?: boolean }) {
+function MessageBubble({ msg, compact, lightMode }: { msg: ChatMessage; compact: boolean; lightMode?: boolean }) {
   const [copied, setCopied] = useState(false);
-  const [applyInProgress, setApplyInProgress] = useState(false);
   const isUser = msg.role === 'user';
 
   const copy = () => {
@@ -204,48 +203,15 @@ function MessageBubble({ msg, compact, targetFilePath, onApplyCodeSuggestion, li
 
   // Compute code blocks present in the message (if any)
   const codeBlocks = extractCodeBlocks(msg.content || '');
-  const hasApply = !isUser && codeBlocks.length > 0 && typeof onApplyCodeSuggestion === 'function' && targetFilePath;
+  // Show a Copy button whenever the assistant returns a code block — never auto-apply.
+  const hasCodeBlock = !isUser && codeBlocks.length > 0;
 
-  // If the assistant didn't include a code block but signaled a corrected file, allow requesting the explicit code
-  const looksLikeCorrection = !isUser && !hasApply && /corrected|correct this file|corrected file|corrected version|corrected TypeScript|corrected JavaScript/i.test(msg.content || '');
-
-  const requestCodeFromAssistant = async () => {
-    if (!targetFilePath || typeof onApplyCodeSuggestion !== 'function') {
-      window.alert('No target file selected to request code for.');
-      return;
-    }
-    setApplyInProgress(true);
-    try {
-      const apiBase = (import.meta as any).env?.VITE_API_URL || 'http://localhost:3001';
-      const prompt = `Please return only the full corrected content of the file ${targetFilePath} as a single code block wrapped in triple backticks, and do not include any additional commentary.`;
-      const payload = { message: prompt, history: [], workspacePath: null, repoName: null, issues: [], responseStyle: 'detailed', useRepoContext: false };
-      const res = await fetch(`${apiBase}/api/ai/chat`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
-      });
-      if (!res.ok) {
-        const txt = await res.text().catch(() => '');
-        window.alert(`AI request failed: ${res.status} ${txt}`);
-        return;
-      }
-      const data = await res.json().catch(() => null);
-      const aiText = data?.result || data?.answer || '';
-      // Extract first code block
-      const m = /```(?:[\s\S]*?\n)?([\s\S]*?)```/.exec(aiText);
-      const code = m ? m[1] : aiText;
-      if (!code || !code.trim()) {
-        window.alert('The assistant did not return a code block.');
-        return;
-      }
-      // Confirm before applying
-      if (confirm(`Apply suggested code from AI to ${targetFilePath}? This will replace the in-memory editor contents.`)) {
-        onApplyCodeSuggestion(targetFilePath, code);
-      }
-    } catch (err) {
-      console.error('Requesting code from assistant failed', err);
-      window.alert('Failed to request code from assistant. See console for details.');
-    } finally {
-      setApplyInProgress(false);
-    }
+  const [codeCopied, setCodeCopied] = useState(false);
+  const copyCode = () => {
+    navigator.clipboard.writeText(codeBlocks[0] || '').then(() => {
+      setCodeCopied(true);
+      setTimeout(() => setCodeCopied(false), 1800);
+    });
   };
 
   return (
@@ -268,7 +234,7 @@ function MessageBubble({ msg, compact, targetFilePath, onApplyCodeSuggestion, li
           {renderContent(msg.content)}
         </div>
 
-        {/* Copy button */}
+        {/* Copy message button */}
         {!isUser && (
           <button
             onClick={copy}
@@ -278,38 +244,23 @@ function MessageBubble({ msg, compact, targetFilePath, onApplyCodeSuggestion, li
           </button>
         )}
 
-        {/* Apply suggestion button (shown when assistant returned a code block and a target file is available) */}
-        {hasApply && (
+        {/* When AI returns a code block, offer Copy — never auto-apply to any file */}
+        {hasCodeBlock && (
           <div className="mt-2 flex items-center gap-2">
+            <span className={`text-[10px] ${lightMode ? 'text-gray-500' : 'text-neutral-500'}`}>
+              Review the suggestion above and apply changes manually in your editor.
+            </span>
             <button
-              onClick={() => {
-                if (!targetFilePath) return;
-                // For now apply the first code block as the suggested full-file content
-                const suggestion = codeBlocks[0];
-                try {
-                  setApplyInProgress(true);
-                  onApplyCodeSuggestion(targetFilePath, suggestion);
-                } finally {
-                  setApplyInProgress(false);
-                }
+              onClick={copyCode}
+              className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold rounded-lg transition-colors"
+              style={{
+                background: lightMode ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.08)',
+                color: lightMode ? '#424242' : '#e6e6e6',
+                border: lightMode ? '1px solid #eeeeee' : '1px solid rgba(255,255,255,0.1)',
               }}
-              className="ml-auto inline-flex items-center gap-2 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[12px] font-bold rounded-lg transition-colors"
             >
-              {applyInProgress ? 'Applying...' : 'Ask AI to fix →'}
-            </button>
-          </div>
-        )}
-
-        {/* If assistant described a correction but returned no code block, offer to request the explicit corrected file */}
-        {!hasApply && looksLikeCorrection && (
-          <div className="mt-2 flex items-center gap-2">
-            <button
-              onClick={() => {
-                requestCodeFromAssistant();
-              }}
-              className="ml-auto inline-flex items-center gap-2 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[12px] font-bold rounded-lg transition-colors"
-            >
-              {applyInProgress ? 'Requesting...' : 'Ask AI to fix →'}
+              {codeCopied ? <Check size={10} className="text-emerald-400" /> : <Copy size={10} />}
+              {codeCopied ? 'Copied' : 'Copy code'}
             </button>
           </div>
         )}
@@ -359,8 +310,8 @@ export function AiChatPanel({
   issues = [],
   repoContext = null,
   workspaceFiles = [],
-  targetFilePath = null,
-  onApplyCodeSuggestion,
+  targetFilePath: _targetFilePath = null,
+  onApplyCodeSuggestion: _onApplyCodeSuggestion,
   persistenceKey = undefined,
   autoPrompt = null,
   lightMode = false,
@@ -914,8 +865,6 @@ ${variationNote}`;
               key={i}
               compact={compact}
               msg={showTyping ? { ...msg, content: displayedText } : msg}
-              targetFilePath={targetFilePath}
-              onApplyCodeSuggestion={onApplyCodeSuggestion}
               lightMode={lightMode}
             />
           );

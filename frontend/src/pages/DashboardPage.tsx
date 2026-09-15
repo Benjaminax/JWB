@@ -673,7 +673,7 @@ function renderStackIcon(name: string, size = 18, darkMode = true) {
   const alias = TECH_STACK_ICON_ALIASES[norm];
   if (alias) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return <StackIcon name={alias as any} variant={darkMode ? "light" : "dark"} style={{ width: size, height: size, filter: darkMode ? undefined : "brightness(0.2) contrast(1.2)" }} />;
+    return <StackIcon name={alias as any} variant={darkMode ? "dark" : "light"} style={{ width: size, height: size }} />;
   }
 
   if (norm === "go") {
@@ -696,7 +696,7 @@ function renderSidebarStackIcon(name: string, size = 20, darkMode = true) {
   const alias = TECH_STACK_ICON_ALIASES[norm];
   if (alias) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return <StackIcon name={alias as any} variant={darkMode ? "light" : "dark"} style={{ width: size, height: size }} />;
+    return <StackIcon name={alias as any} variant={darkMode ? "dark" : "light"} style={{ width: size, height: size }} />;
   }
 
   // 2. Fallback to Devicon font class if present

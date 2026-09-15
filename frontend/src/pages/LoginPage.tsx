@@ -103,13 +103,13 @@ export function LoginPage({ onNavigate, previousPage = "landing" }: LoginPagePro
 
   const handleOAuth = (provider: "google" | "github") => {
     setOauthLoading(provider);
-    const backendUrl = import.meta.env.VITE_API_URL || "http://localhost:3001";
-    // Ensure the backend URL doesn't end with a slash
-    const apiUrl = backendUrl.endsWith('/') ? backendUrl.slice(0, -1) : backendUrl;
+    // VITE_API_URL already contains /api (e.g. http://localhost:3001/api)
+    // so we only append /auth/<provider> to avoid /api/api/ double-prefix
+    const apiUrl = (import.meta.env.VITE_API_URL || "http://localhost:3001/api").replace(/\/$/, '');
     if (provider === "google") {
-      window.location.href = `${apiUrl}/api/auth/google`;
+      window.location.href = `${apiUrl}/auth/google`;
     } else {
-      window.location.href = `${apiUrl}/api/auth/github`;
+      window.location.href = `${apiUrl}/auth/github`;
     }
   };
 

@@ -66,6 +66,10 @@ public class PatientService {
         patient.setId(id);
         return patient;
     }
+
+  public List<Object> createClinicalResources() {
+    return List.of(new Observation(), new Condition(), new Encounter(), new Practitioner(), new Organization());
+  }
 }
 `),
         makeFile('src/main/resources/terminology/concept-map.json', `
@@ -118,6 +122,13 @@ const app = express();
 app.get('/fhir/Patient/:id', (req, res) => {
   res.json({ resourceType: 'Patient', id: req.params.id });
 });
+
+const clinicalResources = [
+  { resourceType: 'Observation', id: 'obs-1' },
+  { resourceType: 'Condition', id: 'condition-1' },
+  { resourceType: 'Procedure', id: 'procedure-1' },
+  { resourceType: 'MedicationRequest', id: 'medication-1' }
+];
 
 app.get('/fhir/$export', (req, res) => {
   res.setHeader('Content-Type', 'application/fhir+ndjson');
@@ -509,10 +520,12 @@ export const dbConfig = {
 import crypto from 'crypto';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
+import https from 'https';
 import { logger } from '../utils/logger';
 
 export function encryptPhiRecord(record: string, key: Buffer, iv: Buffer): string {
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const tlsServer = https.createServer(tlsOptions, app);
   return cipher.update(record, 'utf8', 'hex') + cipher.final('hex');
 }
 
@@ -524,7 +537,12 @@ export function authMiddleware(req: any, res: any, next: any) {
   const token = req.headers.authorization;
   req.user = jwt.verify(token, process.env.JWT_SECRET || 'fallback');
   logger.info('User access verified for consent management');
+  auditLog.record({ action: 'patient.read', subjectId: req.user.id, resource: 'Patient' });
   next();
+}
+
+export function recordConsent(userId: string, purpose: string) {
+  return consentStore.record({ userId, purpose, grantedAt: new Date() });
 }
 
 export async function deleteUserData(userId: string) {

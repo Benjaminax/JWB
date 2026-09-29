@@ -1,13 +1,13 @@
-import { parseJsTs } from '../scanner/ast/jsTsParser.js';
-import { parsePython, parseJson } from '../scanner/ast/polyglotParser.js';
-import { runD1Engine } from '../scanner/engines/d1Engine.js';
-import { runD4Engine } from '../scanner/engines/d4Engine.js';
-import { runWhoSmartEngine } from '../scanner/engines/whoSmartEngine.js';
-import { runSharedServicesEngine } from '../scanner/engines/sharedServicesEngine.js';
-import { runAfricaReadinessEngine } from '../scanner/engines/africaReadinessEngine.js';
-import { runFhirTerminologyEngine } from '../scanner/engines/fhirTerminologyEngine.js';
-import { runHipaaComplianceEngine } from '../scanner/engines/hipaaComplianceEngine.js';
-import type { WalkedFile } from '../scanner/fileWalker.js';
+import { parseJsTs } from '../../backend/scanner/ast/jsTsParser.js';
+import { parsePython, parseJson } from '../../backend/scanner/ast/polyglotParser.js';
+import { runD1Engine } from '../../backend/scanner/engines/d1Engine.js';
+import { runD4Engine } from '../../backend/scanner/engines/d4Engine.js';
+import { runWhoSmartEngine } from '../../backend/scanner/engines/whoSmartEngine.js';
+import { runSharedServicesEngine } from '../../backend/scanner/engines/sharedServicesEngine.js';
+import { runAfricaReadinessEngine } from '../../backend/scanner/engines/africaReadinessEngine.js';
+import { runFhirTerminologyEngine } from '../../backend/scanner/engines/fhirTerminologyEngine.js';
+import { runHipaaComplianceEngine } from '../../backend/scanner/engines/hipaaComplianceEngine.js';
+import type { WalkedFile } from '../../backend/scanner/fileWalker.js';
 
 console.log('====================================================');
 console.log('  AST-BASED STATIC SCANNER VALIDATION SUITE');
@@ -147,12 +147,17 @@ const mockFiles: WalkedFile[] = [
     ext: '.ts',
     content: `
 import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
+import https from 'https';
 import { logger } from '../logger';
 
 export function authMiddleware(req, res, next) {
   const token = req.headers.authorization;
   const decoded = jwt.verify(token, process.env.JWT_SECRET);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const tlsServer = https.createServer(tlsOptions, app);
   logger.info('User authenticated: ' + decoded.id);
+  auditLog.record({ action: 'user.authenticated', subjectId: decoded.id });
   next();
 }
 
@@ -225,6 +230,45 @@ assert(fhirTermResult.rawScore >= 70, 'FHIR Terminology Engine parsed SNOMED bin
 
 const hipaaResult = runHipaaComplianceEngine(mockFiles);
 assert(hipaaResult.rawScore >= 60, 'HIPAA Compliance Engine assessed AST symbols');
+
+const makeNegativeControlFile = (relativePath: string, content: string): WalkedFile => ({
+  absolutePath: `/negative-control/${relativePath}`,
+  relativePath,
+  ext: '.ts',
+  content,
+  sanitizedContent: content,
+  sizeBytes: Buffer.byteLength(content, 'utf8'),
+  truncated: false,
+});
+
+const databaseOnlyFile = makeNegativeControlFile('src/database.ts', `import { MongoClient } from 'mongodb'; const client = new MongoClient(uri);`);
+const genericFhirRouteFile = makeNegativeControlFile('src/routes.ts', `app.get('/fhir/Patient/:id', handler);`);
+const locationOnlyFile = makeNegativeControlFile('src/location.ts', `export const location = { resourceType: 'Location', id: 'clinic' };`);
+const genericTaskFile = makeNegativeControlFile('src/task.ts', `export interface Task { id: string; status: string; }`);
+const hashAndJwtOnlyFile = makeNegativeControlFile('src/auth.ts', `import bcrypt from 'bcrypt'; import jwt from 'jsonwebtoken'; bcrypt.hash(password, 12); jwt.sign(payload, key);`);
+const loggerOnlyFile = makeNegativeControlFile('src/logger.ts', `logger.info('patient request completed');`);
+const terminologyTypeOnlyFile = makeNegativeControlFile('src/terminology.ts', `import { ValueSet, CodeSystem } from '@types/fhir';`);
+const questionnaireOnlyFile = makeNegativeControlFile('src/forms.ts', `export interface PatientQuestionnaire { resourceType: 'Questionnaire'; items: unknown[]; }`);
+const genericQueueFile = makeNegativeControlFile('src/queue.ts', `import { RabbitMQ } from 'rabbitmq'; class BackgroundService { async sendMessage() {} }`);
+
+const databaseOnlyScore = runWhoSmartEngine([databaseOnlyFile]).criteria?.find((criterion) => criterion.id === 'D2.3')?.score;
+assert(databaseOnlyScore === 0, 'D2.3 does not treat server database persistence as offline sync');
+const genericFhirRouteScore = runSharedServicesEngine([genericFhirRouteFile]).criteria?.find((criterion) => criterion.id === 'D3.1')?.score;
+assert(genericFhirRouteScore === 0, 'D3.1 does not treat a generic FHIR route as OpenHIE/IHE');
+const locationOnlyScore = runSharedServicesEngine([locationOnlyFile]).criteria?.find((criterion) => criterion.id === 'D3.3')?.score;
+assert(locationOnlyScore === 1, 'D3.3 requires registry evidence for full credit');
+const genericTaskScore = runAfricaReadinessEngine([genericTaskFile]).criteria?.find((criterion) => criterion.id === 'D5.4')?.score;
+assert(genericTaskScore === 0, 'D5.4 does not treat a generic task type as a CHW workflow');
+const hashAndJwtScore = runD4Engine([hashAndJwtOnlyFile]).criteria?.find((criterion) => criterion.id === 'D4.1')?.score;
+assert(hashAndJwtScore === 0, 'D4.1 does not treat hashing or JWT signing as data encryption');
+const loggerOnlyScore = runD4Engine([loggerOnlyFile]).criteria?.find((criterion) => criterion.id === 'D4.3')?.score;
+assert(loggerOnlyScore === 0, 'D4.3 does not treat ordinary application logs as an audit trail');
+const terminologyImportScore = runD1Engine([terminologyTypeOnlyFile]).criteria?.find((criterion) => criterion.id === 'D1.3')?.score;
+assert(terminologyImportScore === 0, 'D1.3 requires terminology binding evidence, not type imports alone');
+const questionnaireGuidelineScore = runWhoSmartEngine([questionnaireOnlyFile]).criteria?.find((criterion) => criterion.id === 'D2.2')?.score;
+assert(questionnaireGuidelineScore === 0, 'D2.2 does not treat a generic Questionnaire as a guideline artifact');
+const genericQueueSmsScore = runAfricaReadinessEngine([genericQueueFile]).criteria?.find((criterion) => criterion.id === 'D5.2')?.score;
+assert(genericQueueSmsScore === 0, 'D5.2 does not treat generic messaging infrastructure as USSD/SMS fallback');
 
 console.log('\n====================================================');
 console.log(`  ALL TESTS COMPLETED: ${passedTests} / ${totalTests} PASSED`);

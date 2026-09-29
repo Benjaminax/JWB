@@ -1,12 +1,13 @@
-import { Router, Request, Response } from 'express';
+import express, { Router, Request, Response } from 'express';
 import { runFullCodeScan } from '../scanner/index.js';
+import { getFirebaseTestMatrixStatus, submitMobileArtifactTest, submitMobileRuntimeTests } from '../scanner/mobileRuntimeTest.js';
 import { scanQueue } from '../scanner/worker/scanQueue.js';
 import { walkRepo } from '../scanner/fileWalker.js';
-import { parseRepoInput, clearAllClonedScans } from '../scanner/cloner.js';
+import { parseRepoInput, clearUserClonedScans, getGitHubRepoCachePath } from '../scanner/cloner.js';
 import { logger } from '../utils/logger.js';
 import fs from 'fs/promises';
 import path from 'path';
-import { ALL_CRITERIA } from '../scanner/aiAnalyzer.js';
+import { ALL_CRITERIA } from '../../devops/ai-services/aiAnalyzer.js';
 import { notificationService } from '../utils/notifications.js';
 import jwt from 'jsonwebtoken';
 import { runD1Engine } from '../scanner/engines/d1Engine.js';
@@ -16,9 +17,12 @@ import { runAppStoreEngine } from '../scanner/engines/appStoreEngine.js';
 import { runGovernanceEngine } from '../scanner/engines/governanceEngine.js';
 
 import { Evaluation } from '../models/Evaluation.js';
+import { MobileArtifact } from '../models/MobileArtifact.js';
+import { requireAuth } from '../middleware/auth.js';
 import { generateScanPDFReport } from '../utils/pdfGenerator.js';
 import { cacheService } from '../utils/cache.js';
 import crypto from 'crypto';
+import os from 'os';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'jwb-core-super-secret-key-2026';
 
@@ -41,6 +45,150 @@ const optionalAuth = (req: any, _res: any, next: any) => {
 };
 
 const router = Router();
+
+function isWithinDirectory(directory: string, candidate: string): boolean {
+  const relative = path.relative(directory, candidate);
+  return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+}
+
+async function getAuthorizedWorkspace(userId: string, requestedPath: unknown): Promise<string | null> {
+  if (typeof requestedPath !== 'string' || requestedPath.length === 0 || requestedPath.length > 4096) return null;
+  const resolvedPath = path.resolve(requestedPath);
+  const evaluations = await Evaluation.find({ userId }).select('githubUrl').lean();
+
+  for (const evaluation of evaluations) {
+    try {
+      const parsed = parseRepoInput(evaluation.githubUrl);
+      const expectedPath = parsed.type === 'github'
+        ? getGitHubRepoCachePath(parsed.owner, parsed.repoName, userId)
+        : process.env.NODE_ENV !== 'production' ? parsed.path : null;
+      if (!expectedPath || path.resolve(expectedPath) !== resolvedPath) continue;
+
+      const [realExpectedPath, realRequestedPath] = await Promise.all([
+        fs.realpath(expectedPath),
+        fs.realpath(resolvedPath),
+      ]);
+      if (realExpectedPath === realRequestedPath) return realExpectedPath;
+    } catch {
+      // Skip stale evaluations whose workspace is no longer present.
+    }
+  }
+
+  const ownedJob = scanQueue.getAllJobs().some((job) =>
+    job.userId === userId && job.result?.repoPath && path.resolve(job.result.repoPath) === resolvedPath
+  );
+  if (ownedJob) {
+    try {
+      const realPath = await fs.realpath(resolvedPath);
+      return realPath;
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}
+
+router.post(
+  '/mobile-artifacts',
+  requireAuth,
+  express.raw({ type: 'application/octet-stream', limit: '500mb' }),
+  async (req: Request, res: Response) => {
+    const fileBuffer = req.body;
+    if (!Buffer.isBuffer(fileBuffer) || fileBuffer.length < 4) {
+      return res.status(400).json({ error: 'Upload an APK or IPA as application/octet-stream.' });
+    }
+
+    let originalName = '';
+    try {
+      originalName = decodeURIComponent(String(req.headers['x-artifact-name'] || ''));
+    } catch {
+      return res.status(400).json({ error: 'Artifact filename is invalid.' });
+    }
+
+    originalName = path.basename(originalName).slice(0, 200);
+    const extension = path.extname(originalName).toLowerCase();
+    if (!originalName || !['.apk', '.ipa'].includes(extension)) {
+      return res.status(400).json({ error: 'Only .apk and .ipa artifacts are supported.' });
+    }
+    if (fileBuffer[0] !== 0x50 || fileBuffer[1] !== 0x4b) {
+      return res.status(400).json({ error: 'The uploaded file is not a valid ZIP-based app package.' });
+    }
+
+    const platform = extension === '.apk' ? 'android' : 'ios';
+    const userId = String((req as any).user.id);
+    const sha256 = crypto.createHash('sha256').update(fileBuffer).digest('hex');
+    const tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'jwb-mobile-upload-'));
+    const tempPath = path.join(tempDirectory, `${crypto.randomUUID()}${extension}`);
+
+    try {
+      await fs.writeFile(tempPath, fileBuffer, { flag: 'wx', mode: 0o600 });
+      const runtimeTest = await submitMobileArtifactTest(tempPath, originalName);
+      const artifact = await MobileArtifact.create({
+        userId,
+        originalName,
+        platform,
+        sha256,
+        sizeBytes: fileBuffer.length,
+        runtimeTest,
+      });
+
+      return res.status(201).json({
+        artifactId: String(artifact._id),
+        originalName: artifact.originalName,
+        platform: artifact.platform,
+        sha256: artifact.sha256,
+        sizeBytes: artifact.sizeBytes,
+        runtimeTest: artifact.runtimeTest,
+      });
+    } catch (error) {
+      logger.error('[Mobile artifact upload] Failed to process artifact:', error);
+      return res.status(500).json({ error: 'Could not process the uploaded mobile artifact.' });
+    } finally {
+      await fs.rm(tempDirectory, { recursive: true, force: true }).catch(() => undefined);
+    }
+  },
+);
+
+router.get('/mobile-artifacts/:artifactId', requireAuth, async (req: Request, res: Response) => {
+  if (!/^[a-f\d]{24}$/i.test(String(req.params.artifactId))) {
+    return res.status(404).json({ error: 'Mobile artifact not found.' });
+  }
+
+  const artifact = await MobileArtifact.findOne({ _id: req.params.artifactId, userId: String((req as any).user.id) });
+  if (!artifact) return res.status(404).json({ error: 'Mobile artifact not found.' });
+
+  if (artifact.runtimeTest.matrixId && ['submitted', 'running'].includes(artifact.runtimeTest.status)) {
+    try {
+      const status = await getFirebaseTestMatrixStatus(artifact.runtimeTest.matrixId);
+      artifact.runtimeTest.status = status.status;
+      artifact.runtimeTest.message = status.message;
+        artifact.runtimeTest.resultStoragePath = status.resultStoragePath || artifact.runtimeTest.resultStoragePath;
+      await artifact.save();
+    } catch (error) {
+      logger.warn(`[Mobile artifact status] Firebase lookup failed: ${error instanceof Error ? error.message : error}`);
+    }
+  }
+
+  return res.json({
+    artifactId: String(artifact._id),
+    originalName: artifact.originalName,
+    platform: artifact.platform,
+    sha256: artifact.sha256,
+    sizeBytes: artifact.sizeBytes,
+    runtimeTest: artifact.runtimeTest,
+    createdAt: artifact.createdAt,
+  });
+});
+
+router.get('/mobile-artifacts', requireAuth, async (req: Request, res: Response) => {
+  const items = await MobileArtifact.find({ userId: String((req as any).user.id) })
+    .sort({ createdAt: -1 })
+    .limit(10)
+    .select('originalName platform sha256 sizeBytes runtimeTest createdAt');
+
+  return res.json({ items });
+});
 
 function deriveLanguageBreakdown(files: Array<{ ext?: string; path?: string }> = []) {
   const counts = new Map<string, number>();
@@ -201,13 +349,12 @@ async function fetchGitHubRepoMetadata(repoInput: string, githubToken?: string) 
 // ─── GitHub Repo & Local Path Scan ──────────────────────────────────────────
 // Clones the repo or resolves the local path, runs static rules on source files,
 // uses AI to score and justify compliance criteria.
-router.post('/scan', optionalAuth, async (req: Request, res: Response) => {
-  const userId = (req as any).user?.id || 'anonymous';
+router.post('/scan', requireAuth, async (req: Request, res: Response) => {
+  const userId = String((req as any).user.id);
   const body = (req.body && typeof req.body === 'object') ? req.body as { repo?: string; githubToken?: string; forceRescan?: boolean; bypassCache?: boolean } : {};
   const { repo, githubToken, forceRescan, bypassCache } = body;
  
   // Better logging for debugging
-  console.log('[GitHub scan] Request body:', JSON.stringify(body));
   logger.info(`[GitHub scan] Request from user ${userId}: repo=${repo}, hasToken=${!!githubToken}, forceRescan=${!!(forceRescan || bypassCache)}`);
 
   if (typeof repo !== 'string' || !repo.trim()) {
@@ -226,7 +373,10 @@ router.post('/scan', optionalAuth, async (req: Request, res: Response) => {
   }
 
   try {
-    parseRepoInput(repoTrimmed);
+    const parsedInput = parseRepoInput(repoTrimmed);
+    if (process.env.NODE_ENV === 'production' && parsedInput.type === 'local') {
+      return res.status(400).json({ error: 'Local filesystem scans are disabled in production.' });
+    }
   } catch (parseErr: any) {
     logger.warn(`[GitHub scan] Invalid repo input from ${userId}: ${parseErr.message}`);
     return res.status(400).json({ error: parseErr.message || 'Invalid repository path' });
@@ -244,7 +394,7 @@ router.post('/scan', optionalAuth, async (req: Request, res: Response) => {
     const tokenFingerprint = resolvedGithubToken
       ? crypto.createHash('sha256').update(resolvedGithubToken).digest('hex').slice(0, 12)
       : 'anon';
-    const cacheKey = crypto.createHash('sha256').update(`${repo}:${tokenFingerprint}`).digest('hex');
+    const cacheKey = crypto.createHash('sha256').update(`${userId}:${repo}:${tokenFingerprint}`).digest('hex');
 
     const shouldBypassCache = Boolean(forceRescan || bypassCache);
 
@@ -268,6 +418,7 @@ router.post('/scan', optionalAuth, async (req: Request, res: Response) => {
       maxSizeMb: Number.isFinite(maxSizeMb) ? maxSizeMb : 500,
       userId,
     });
+    const mobileRuntimeTests = await submitMobileRuntimeTests(scanResult.repoPath);
 
     const githubMetadata = await fetchGitHubRepoMetadata(repo, resolvedGithubToken);
 
@@ -291,6 +442,7 @@ router.post('/scan', optionalAuth, async (req: Request, res: Response) => {
     }
 
     // Save recent scan stats to MongoDB Evaluation collection
+    const scanCompletedAt = new Date();
     let evaluationId: string | null = null;
     try {
       const criteriaScores: any[] = [];
@@ -317,7 +469,12 @@ router.post('/scan', optionalAuth, async (req: Request, res: Response) => {
         totalScore: Math.round((scanResult.overallScore / 100) * 44),
         percentage: scanResult.overallScore,
         certificationLevel: scanResult.certificationLevel,
-        completedAt: new Date(),
+        mobileRuntimeTests,
+        filesScanned: scanResult.filesScanned,
+        totalIssues: scanResult.totalIssues,
+        fileIssues: scanResult.fileIssues,
+        restrictedFiles: scanResult.restrictedFiles?.map(({ relativePath, reason, details }) => ({ relativePath, reason, details })) || [],
+        completedAt: scanCompletedAt,
       });
 
       const saved = await savedEval.save();
@@ -327,7 +484,7 @@ router.post('/scan', optionalAuth, async (req: Request, res: Response) => {
       logger.warn(`[GitHub scan] Could not save evaluation to MongoDB: ${dbErr.message}`);
     }
 
-    const pdfReportUrl = evaluationId ? `/api/github/pdf/${evaluationId}` : `/api/github/pdf?repo=${encodeURIComponent(scanResult.repoName)}&score=${scanResult.overallScore}`;
+    const pdfReportUrl = evaluationId ? `/api/github/pdf/${evaluationId}` : null;
 
     // Extract rich gap analysis from appstore engine result for the frontend
     const appstoreRaw = scanResult.rawResults?.appstore as any;
@@ -363,6 +520,7 @@ router.post('/scan', optionalAuth, async (req: Request, res: Response) => {
     const scanResponse = {
       evaluationId,
       pdfReportUrl,
+      completedAt: scanCompletedAt.toISOString(),
       repo: scanResult.repoName,
       workspacePath: scanResult.repoPath,
       overallScore: scanResult.overallScore,
@@ -379,6 +537,7 @@ router.post('/scan', optionalAuth, async (req: Request, res: Response) => {
       certificationLevel: scanResult.certificationLevel,
       totalIssues: scanResult.totalIssues,
       fileIssues: scanResult.fileIssues,
+      mobileRuntimeTests,
       rawFindings,
       languageBreakdown,
       criteriaSummary,
@@ -425,15 +584,45 @@ router.post('/scan', optionalAuth, async (req: Request, res: Response) => {
   }
 });
 
+router.get('/scan/mobile-test/:matrixId', requireAuth, async (req: Request, res: Response) => {
+  const userId = String((req as any).user.id);
+  const matrixId = String(req.params.matrixId);
+  try {
+    const evaluation = await Evaluation.findOne({ userId, 'mobileRuntimeTests.matrixId': matrixId });
+    if (!evaluation) return res.status(404).json({ error: 'Mobile test result not found.' });
+
+    const status = await getFirebaseTestMatrixStatus(matrixId);
+    const test = evaluation.mobileRuntimeTests.find((item) => item.matrixId === matrixId);
+    if (test) {
+      test.status = status.status;
+      test.message = status.message;
+      test.resultStoragePath = status.resultStoragePath || test.resultStoragePath;
+      await evaluation.save();
+    }
+    return res.json(status);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Could not retrieve mobile test status.';
+    return res.status(502).json({ error: message });
+  }
+});
+
 // ─── POST /scan/async ────────────────────────────────────────────────────────
 // Immediately submits a scan task to the background worker queue and returns 202 Accepted.
-router.post('/scan/async', optionalAuth, async (req: Request, res: Response) => {
-  const userId = (req as any).user?.id || 'anonymous';
+router.post('/scan/async', requireAuth, async (req: Request, res: Response) => {
+  const userId = String((req as any).user.id);
   const body = (req.body && typeof req.body === 'object') ? req.body as { repo?: string; githubToken?: string; maxSizeMb?: number } : {};
   const { repo, githubToken, maxSizeMb } = body;
 
   if (typeof repo !== 'string' || !repo.trim()) {
     return res.status(400).json({ error: 'Repository URL, owner/repo, or local directory path is required' });
+  }
+  try {
+    const parsedInput = parseRepoInput(repo.trim());
+    if (process.env.NODE_ENV === 'production' && parsedInput.type === 'local') {
+      return res.status(400).json({ error: 'Local filesystem scans are disabled in production.' });
+    }
+  } catch (error) {
+    return res.status(400).json({ error: error instanceof Error ? error.message : 'Invalid repository input.' });
   }
 
   const resolvedGithubToken = typeof githubToken === 'string' && githubToken.trim()
@@ -460,11 +649,12 @@ router.post('/scan/async', optionalAuth, async (req: Request, res: Response) => 
 
 // ─── GET /scan/job/:jobId ───────────────────────────────────────────────────
 // Polls the status and result payload of an asynchronous background scan job.
-router.get('/scan/job/:jobId', (req: Request, res: Response) => {
+router.get('/scan/job/:jobId', requireAuth, (req: Request, res: Response) => {
   const jobId = String(req.params.jobId);
   const job = scanQueue.getJob(jobId);
+  const userId = String((req as any).user.id);
 
-  if (!job) {
+  if (!job || job.userId !== userId) {
     return res.status(404).json({ error: 'Scan job not found' });
   }
 
@@ -484,11 +674,12 @@ router.get('/scan/job/:jobId', (req: Request, res: Response) => {
 
 // ─── GET /scan/progress/:jobId ──────────────────────────────────────────────
 // Real-time Server-Sent Events (SSE) live progress stream for background scans.
-router.get('/scan/progress/:jobId', (req: Request, res: Response) => {
+router.get('/scan/progress/:jobId', requireAuth, (req: Request, res: Response) => {
   const jobId = String(req.params.jobId);
   const job = scanQueue.getJob(jobId);
+  const userId = String((req as any).user.id);
 
-  if (!job) {
+  if (!job || job.userId !== userId) {
     return res.status(404).json({ error: 'Scan job not found' });
   }
 
@@ -534,7 +725,7 @@ router.get('/scan/progress/:jobId', (req: Request, res: Response) => {
 
 // ─── GET /workspace-files ───────────────────────────────────────────────────
 // Reads files recursively in the resolved workspace directory.
-router.get('/workspace-files', optionalAuth, async (req: Request, res: Response) => {
+router.get('/workspace-files', requireAuth, async (req: Request, res: Response) => {
   const { path: workspacePath } = req.query as { path: string };
 
   if (!workspacePath) {
@@ -542,7 +733,10 @@ router.get('/workspace-files', optionalAuth, async (req: Request, res: Response)
   }
 
   try {
-    const walkResult = await walkRepo(workspacePath);
+    const authorizedPath = await getAuthorizedWorkspace(String((req as any).user.id), workspacePath);
+    if (!authorizedPath) return res.status(404).json({ error: 'Workspace not found.' });
+
+    const walkResult = await walkRepo(authorizedPath);
 
     const files = walkResult.files.map(f => {
       let lang = f.ext.replace('.', '');
@@ -567,24 +761,31 @@ router.get('/workspace-files', optionalAuth, async (req: Request, res: Response)
 
 // ─── POST /save-file ────────────────────────────────────────────────────────
 // Saves the edited file contents back to disk.
-router.post('/save-file', optionalAuth, async (req: Request, res: Response) => {
+router.post('/save-file', requireAuth, async (req: Request, res: Response) => {
   const { workspacePath, relativePath, content } = req.body as { workspacePath: string; relativePath: string; content: string };
 
-  if (!workspacePath || !relativePath || content === undefined) {
+  if (typeof workspacePath !== 'string' || typeof relativePath !== 'string' || typeof content !== 'string' || Buffer.byteLength(content, 'utf8') > 1_000_000) {
     return res.status(400).json({ error: 'workspacePath, relativePath, and content are required' });
   }
 
   try {
-    const absolutePath = path.resolve(workspacePath, relativePath);
-    
-    // Safety check: ensure absolutePath stays within workspacePath
-    const resolvedWorkspace = path.resolve(workspacePath);
-    if (!absolutePath.startsWith(resolvedWorkspace)) {
+    const authorizedPath = await getAuthorizedWorkspace(String((req as any).user.id), workspacePath);
+    if (!authorizedPath || path.isAbsolute(relativePath) || relativePath.includes('\0')) {
+      return res.status(404).json({ error: 'Workspace or file not found.' });
+    }
+
+    const absolutePath = path.resolve(authorizedPath, relativePath);
+    if (!isWithinDirectory(authorizedPath, absolutePath) || absolutePath === authorizedPath) {
       return res.status(403).json({ error: 'Access denied: Directory traversal detected' });
     }
 
-    await fs.writeFile(absolutePath, content, 'utf-8');
-    logger.info(`[Workspace Editor] Saved file: ${relativePath} in ${workspacePath}`);
+    const realPath = await fs.realpath(absolutePath);
+    if (!isWithinDirectory(authorizedPath, realPath) || !(await fs.stat(realPath)).isFile()) {
+      return res.status(403).json({ error: 'Access denied: file is outside the authorized workspace.' });
+    }
+
+    await fs.writeFile(realPath, content, 'utf-8');
+    logger.info(`[Workspace Editor] Saved file: ${relativePath} for user ${(req as any).user.id}`);
     return res.json({ success: true, message: 'File saved successfully' });
   } catch (err: any) {
     logger.error(`[Workspace Editor error] Failed to save: ${err.message}`);
@@ -594,49 +795,24 @@ router.post('/save-file', optionalAuth, async (req: Request, res: Response) => {
 
 // ─── GET /pdf /pdf/:id ──────────────────────────────────────────────────────
 // Generates and downloads a PDF summary report of the scan analysis.
-router.get(['/pdf/:id', '/pdf'], optionalAuth, async (req: Request, res: Response) => {
+router.get('/pdf/:id', requireAuth, async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
-    const { repo, score, cert } = req.query as { repo?: string; score?: string; cert?: string };
+    const userId = String((req as any).user.id);
+    const evaluation = await Evaluation.findOne({ _id: req.params.id, userId, status: 'completed' });
+    if (!evaluation) return res.status(404).json({ error: 'Completed evaluation not found.' });
 
-    let reportData: any = null;
-
-    if (id) {
-      const evaluation = await Evaluation.findById(id).catch(() => null);
-      if (evaluation) {
-        reportData = {
-          id: String(evaluation._id),
-          repoName: evaluation.githubUrl,
-          overallScore: evaluation.percentage,
-          certificationLevel: evaluation.certificationLevel || (evaluation.percentage >= 80 ? 'Gold' : evaluation.percentage >= 60 ? 'Silver' : 'Bronze'),
-          completedAt: evaluation.completedAt || evaluation.createdAt,
-          filesScanned: 50,
-          totalIssues: 5,
-          domainScores: evaluation.domainScores || [],
-        };
-      }
-    }
-
-    if (!reportData) {
-      const parsedScore = Number(score) || 75;
-      const parsedCert = cert || (parsedScore >= 90 ? 'Gold' : parsedScore >= 70 ? 'Silver' : 'Bronze');
-      reportData = {
-        id: id || `scan_${Date.now()}`,
-        repoName: repo || 'Scanned Repository',
-        overallScore: parsedScore,
-        certificationLevel: parsedCert,
-        completedAt: new Date(),
-        filesScanned: 42,
-        totalIssues: 3,
-        domainScores: [
-          { domainId: 'D1', score: 8, maxScore: 10 },
-          { domainId: 'D2', score: 6, maxScore: 8 },
-          { domainId: 'D3', score: 5, maxScore: 6 },
-          { domainId: 'D4', score: 8, maxScore: 10 },
-          { domainId: 'D5', score: 7, maxScore: 10 },
-        ],
-      };
-    }
+    const reportData: any = {
+      id: String(evaluation._id),
+      repoName: evaluation.githubUrl,
+      overallScore: evaluation.percentage,
+      certificationLevel: evaluation.certificationLevel || 'Unrated',
+      completedAt: evaluation.completedAt || evaluation.createdAt,
+      filesScanned: evaluation.filesScanned,
+      totalIssues: evaluation.totalIssues,
+      domainScores: evaluation.domainScores || [],
+      fileIssues: evaluation.fileIssues || [],
+      restrictedFiles: evaluation.restrictedFiles || [],
+    };
 
     const pdfBuffer = generateScanPDFReport(reportData);
 
@@ -651,13 +827,13 @@ router.get(['/pdf/:id', '/pdf'], optionalAuth, async (req: Request, res: Respons
 
 // ─── POST /disconnect ───────────────────────────────────────────────────────
 // Empties out the cloned repositories inside the scans directory on disconnect.
-router.post('/disconnect', optionalAuth, async (req: Request, res: Response) => {
+router.post('/disconnect', requireAuth, async (req: Request, res: Response) => {
   try {
-    await clearAllClonedScans().catch((err) => {
+    await clearUserClonedScans(String((req as any).user.id)).catch((err) => {
       logger.warn(`[GitHub disconnect scan cleanup warning] ${err?.message || err}`);
     });
-    logger.info('[GitHub disconnect] Cleared all downloaded repositories');
-    return res.status(200).json({ success: true, message: 'Disconnected and cleared repository state' });
+    logger.info(`[GitHub disconnect] Cleared downloaded repositories for user ${(req as any).user.id}`);
+    return res.status(200).json({ success: true, message: 'Disconnected and cleared this account’s repository cache.' });
   } catch (err: any) {
     logger.warn(`[GitHub disconnect route warning] ${err?.message || err}`);
     return res.status(200).json({ success: true, message: 'Disconnected' });

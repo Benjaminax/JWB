@@ -43,7 +43,7 @@ import blogRoutes from './routes/blog.js';
 import adminRoutes from './routes/admin.js';
 import newsletterRoutes from './routes/newsletter.js';
 import notificationRoutes from './routes/notifications.js';
-import aiRoutes from './routes/ai.js';
+import { aiRouter as aiRoutes } from '../devops/ai-services/index.js';
 import evaluationRoutes from './routes/evaluations.js';
 import fhirRoutes from './routes/fhir.js';
 import githubRoutes from './routes/github.js';
@@ -52,15 +52,30 @@ const app = express();
 const PORT = process.env.PORT || 3001;
 
 // ─── Insecure-default secret detection ────────────────────────────────────
-const INSECURE_JWT_DEFAULTS = ['jwb-core-super-secret-key-2026', 'jwb-core-refresh-secret-2026'];
-if (process.env.NODE_ENV === 'production') {
-  const jwtSecret = process.env.JWT_SECRET || '';
-  const refreshSecret = process.env.REFRESH_TOKEN_SECRET || '';
-  if (INSECURE_JWT_DEFAULTS.includes(jwtSecret) || INSECURE_JWT_DEFAULTS.includes(refreshSecret)) {
-    console.error('🚨 SECURITY: JWT_SECRET or REFRESH_TOKEN_SECRET is using an insecure default value in production! Set strong random secrets in your .env file.');
-    process.exit(1); // refuse to start in production with weak secrets
+const INSECURE_JWT_DEFAULTS = ['jwb-core-super-secret-key-2026', 'jwb-core-refresh-secret-2026', 'dev-only-csrf-secret-do-not-use-in-prod'];
+const validateRequiredSecrets = () => {
+  const requiredSecrets = {
+    JWT_SECRET: process.env.JWT_SECRET,
+    REFRESH_TOKEN_SECRET: process.env.REFRESH_TOKEN_SECRET,
+    CSRF_SECRET: process.env.CSRF_SECRET,
+  };
+
+  const invalidSecrets = Object.entries(requiredSecrets).filter(([, value]) =>
+    !value || value.trim().length < 32 || INSECURE_JWT_DEFAULTS.includes(value.trim())
+  );
+
+  if (invalidSecrets.length > 0) {
+    const names = invalidSecrets.map(([name]) => name).join(', ');
+    const message = `[SECURITY] Refusing startup: set strong, unique secrets of at least 32 characters for ${names}.`;
+    if (process.env.NODE_ENV === 'production') {
+      console.error(message);
+      process.exit(1);
+    }
+    console.warn(`${message} Falling back to local development is not allowed for secure deployments.`);
   }
-}
+};
+
+validateRequiredSecrets();
 
 const JUDGE0_BASE_URL = process.env.JUDGE0_BASE_URL || 'https://ce.judge0.com';
 const JUDGE0_RAPIDAPI_KEY = process.env.JUDGE0_RAPIDAPI_KEY;
@@ -153,7 +168,16 @@ const allowedOrigins = [
   'http://127.0.0.1:5174',
   ...(process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(',').map(o => o.trim()) : []),
 ];
-app.use(cors({ origin: allowedOrigins, credentials: true }));
+app.use(cors({
+  origin: (origin, callback) => {
+    if (!origin || allowedOrigins.includes(origin)) {
+      callback(null, true);
+      return;
+    }
+    callback(new Error('CORS origin not allowed'));
+  },
+  credentials: true,
+}));
 
 // Note: Sentry request/tracing instrumentation is automatic via
 // expressIntegration() registered in Sentry.init() at the top of this file.
@@ -185,13 +209,12 @@ app.use(sessionSecurity);
 // Setup: add CSRF_SECRET to your .env (generate once with:
 //   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")
 
-const CSRF_SECRET = process.env.CSRF_SECRET || (() => {
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('CSRF_SECRET must be set in production. Generate one with: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"');
+const CSRF_SECRET = (() => {
+  const secret = process.env.CSRF_SECRET;
+  if (!secret || secret.trim().length < 32 || INSECURE_JWT_DEFAULTS.includes(secret.trim())) {
+    throw new Error('[SECURITY] CSRF_SECRET must be set to a unique value of at least 32 characters.');
   }
-  // Dev-only fallback — NOT safe for production
-  logger.warn('[CSRF] CSRF_SECRET is not set. Using an insecure dev-only default. Set CSRF_SECRET in .env.');
-  return 'dev-only-csrf-secret-do-not-use-in-prod';
+  return secret;
 })();
 
 /** Derive HMAC-SHA256 signature for a raw token. */

@@ -1,4 +1,4 @@
-import { scanQueue } from '../scanner/worker/scanQueue.js';
+import { scanQueue } from '../../backend/scanner/worker/scanQueue.js';
 
 console.log('================================================================');
 console.log('  BACKGROUND WORKER QUEUE & CONCURRENCY VALIDATION');

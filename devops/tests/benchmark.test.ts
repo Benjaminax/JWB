@@ -1,13 +1,13 @@
 import { getBenchmarkCorpus } from './fixtures/corpusGenerator.js';
-import { runD1Engine } from '../scanner/engines/d1Engine.js';
-import { runWhoSmartEngine } from '../scanner/engines/whoSmartEngine.js';
-import { runSharedServicesEngine } from '../scanner/engines/sharedServicesEngine.js';
-import { runD4Engine } from '../scanner/engines/d4Engine.js';
-import { runAfricaReadinessEngine } from '../scanner/engines/africaReadinessEngine.js';
-import { runHipaaComplianceEngine } from '../scanner/engines/hipaaComplianceEngine.js';
-import { runAppStoreEngine } from '../scanner/engines/appStoreEngine.js';
-import { runFhirTerminologyEngine } from '../scanner/engines/fhirTerminologyEngine.js';
-import { runGovernanceEngine } from '../scanner/engines/governanceEngine.js';
+import { runD1Engine } from '../../backend/scanner/engines/d1Engine.js';
+import { runWhoSmartEngine } from '../../backend/scanner/engines/whoSmartEngine.js';
+import { runSharedServicesEngine } from '../../backend/scanner/engines/sharedServicesEngine.js';
+import { runD4Engine } from '../../backend/scanner/engines/d4Engine.js';
+import { runAfricaReadinessEngine } from '../../backend/scanner/engines/africaReadinessEngine.js';
+import { runHipaaComplianceEngine } from '../../backend/scanner/engines/hipaaComplianceEngine.js';
+import { runAppStoreEngine } from '../../backend/scanner/engines/appStoreEngine.js';
+import { runFhirTerminologyEngine } from '../../backend/scanner/engines/fhirTerminologyEngine.js';
+import { runGovernanceEngine } from '../../backend/scanner/engines/governanceEngine.js';
 
 console.log('================================================================');
 console.log('  AF-HIT & COMPLIANCE SCANNER: 16-REPO GOLDEN BENCHMARK HARNESS');

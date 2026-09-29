@@ -39,7 +39,7 @@ async function main() {
     await runScript('./test-ast-scanner.ts');
 
     // 2. 16-Repo Deterministic Golden Benchmark Corpus
-    await runScript('../tests/benchmark.test.ts');
+    await runScript('./benchmark.test.ts');
 
     // 3. Background Worker Queue & Concurrency Tests
     await runScript('./test-worker-queue.ts');

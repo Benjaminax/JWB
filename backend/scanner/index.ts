@@ -1,4 +1,4 @@
-import { cloneOrResolve, cleanup, ClonerResult } from './cloner.js';
+import { cloneOrResolve, cleanup, ClonerResult, getUserScanBaseDir, parseRepoInput } from './cloner.js';
 import { walkRepo } from './fileWalker.js';
 import { runD1Engine, EngineRawResult } from './engines/d1Engine.js';
 import { runWhoSmartEngine } from './engines/whoSmartEngine.js';
@@ -11,7 +11,7 @@ import { runHipaaComplianceEngine } from './engines/hipaaComplianceEngine.js';
 import { runOsvEngine } from './engines/osvEngine.js';
 import { runOpenFdaEngine } from './engines/openFdaEngine.js';
 import { runFhirTerminologyEngine } from './engines/fhirTerminologyEngine.js';
-import { runAIDeepScan, ScanScores } from './aiAnalyzer.js';
+import { runAIDeepScan, ScanScores } from '../../devops/ai-services/aiAnalyzer.js';
 import { logger } from '../utils/logger.js';
 
 export interface ScanProgressCallback {
@@ -20,6 +20,7 @@ export interface ScanProgressCallback {
 
 export interface ScanOptions {
   repoInput: string;
+  userId?: string;
   githubToken?: string;
   maxSizeMb?: number;
   timeoutMs?: number;
@@ -48,10 +49,15 @@ export interface ScanResult extends ScanScores {
  * Run a full repository clone and compliance scan.
  */
 export async function runFullCodeScan(opts: ScanOptions): Promise<ScanResult> {
-  const { repoInput, githubToken, maxSizeMb, timeoutMs, onProgress } = opts;
+  const { repoInput, userId, githubToken, maxSizeMb, timeoutMs, onProgress } = opts;
   let clonerResult: ClonerResult | null = null;
 
   try {
+    const parsedInput = parseRepoInput(repoInput);
+    if (process.env.NODE_ENV === 'production' && parsedInput.type === 'local') {
+      throw new Error('Local filesystem scans are disabled in production. Scan a GitHub repository instead.');
+    }
+
     // ── 1. Clone or Resolve ──────────────────────────────────────────────────
     onProgress?.('cloning', `Connecting and resolving repository source for: ${repoInput}`);
     clonerResult = await cloneOrResolve({
@@ -59,6 +65,7 @@ export async function runFullCodeScan(opts: ScanOptions): Promise<ScanResult> {
       githubToken,
       maxSizeMb,
       timeoutMs,
+      baseDir: parsedInput.type === 'github' && userId ? getUserScanBaseDir(userId) : undefined,
     });
 
     // ── 2. Walk Files ────────────────────────────────────────────────────────

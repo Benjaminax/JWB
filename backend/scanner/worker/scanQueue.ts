@@ -204,6 +204,7 @@ class ScanQueueManager extends EventEmitter {
       // In Node/TSX environments, if worker file requires TS loader, execute via direct async thread or fall back smoothly
       runFullCodeScan({
         repoInput: job.repoInput,
+        userId: job.userId,
         githubToken: job.githubToken,
         maxSizeMb: job.maxSizeMb,
         onProgress: (stage, message) => {

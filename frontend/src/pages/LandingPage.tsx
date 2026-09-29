@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
-import { ArrowRight, Play, CheckCircle2, GitBranch, Scan, FileCheck, Award, Video, Database, Shield, Star, ChevronDown, Twitter, Linkedin, Github, BookOpen, LifeBuoy, History, Newspaper, Link as LinkIcon, X, Activity, ArrowUpRight } from "lucide-react";
+import { ArrowRight, Play, CheckCircle2, GitBranch, Scan, FileCheck, Award, Video, Database, Shield, Star, ChevronDown, Twitter, Linkedin, Github, BookOpen, LifeBuoy, History, Newspaper, Link as LinkIcon, X } from "lucide-react";
 import { Button } from "../components/ui";
-import { Card, AreaChart, BarChart, DonutChart, LineChart } from "../components/ui/Charts";
 import GlassSurface from "../components/layout/GlassSurface";
 import CountUp from "../components/shared/CountUp";
 
@@ -507,129 +506,21 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
         </div>
       </section>
 
-      {/* Platform Analytics */}
+      {/* Project results */}
       <section className="max-w-6xl mx-auto px-8 lg:px-16 py-20 border-t border-[#eeeeee]">
-        <div className="mb-12">
-          <div className="inline-flex items-center gap-2 bg-[#111111] text-white text-xs font-semibold px-3 py-1 rounded-full mb-4">
-            <Activity size={11} /> Live Platform Metrics
-          </div>
+        <div className="max-w-3xl">
+          <p className="text-xs font-bold uppercase tracking-widest text-[#757575] mb-3">Project-specific results</p>
           <h2 className="text-4xl font-black text-[#111111] tracking-tight mb-4" style={{ fontFamily: "var(--font-display)" }}>
-            Trusted by the ecosystem.
+            Inspect evidence from your own repository.
           </h2>
-          <p className="text-[#616161] max-w-2xl text-lg">
-            See how developers are using JWB CORE to validate and certify their healthcare applications in real-time.
+          <p className="text-[#616161] text-lg leading-relaxed">
+            Connect a repository to see its scan results and history. JWB3 does not currently publish aggregate platform usage or outcome statistics.
           </p>
         </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
-          <Card>
-            <p className="text-sm font-medium text-[#757575]">Overall Compliance Score</p>
-            <div className="flex items-end gap-3 mt-2">
-              <span className="text-3xl font-black text-[#111111]" style={{ fontFamily: "var(--font-display)" }}>98%</span>
-              <span className="flex items-center text-sm font-medium text-[#757575] mb-1">
-                <ArrowUpRight size={16} /> 6.1%
-              </span>
-            </div>
-          </Card>
-          <Card>
-            <p className="text-sm font-medium text-[#757575]">Total Scans (30d)</p>
-            <div className="flex items-end gap-3 mt-2">
-              <span className="text-3xl font-black text-[#111111]" style={{ fontFamily: "var(--font-display)" }}>12.4k</span>
-              <span className="flex items-center text-sm font-medium text-[#757575] mb-1">
-                <ArrowUpRight size={16} /> 12%
-              </span>
-            </div>
-          </Card>
-          <Card>
-            <p className="text-sm font-medium text-[#757575]">Critical Failures Prevented</p>
-            <div className="flex items-end gap-3 mt-2">
-              <span className="text-3xl font-black text-[#111111]" style={{ fontFamily: "var(--font-display)" }}>4,192</span>
-              <span className="flex items-center text-sm font-medium text-[#757575] mb-1">
-                <ArrowUpRight size={16} /> 2%
-              </span>
-            </div>
-          </Card>
-        </div>
-
-        <Card className="mb-6">
-          <div className="mb-6">
-            <h3 className="font-semibold text-[#111111]">Compliance Score vs Scan Volume</h3>
-            <p className="text-sm text-[#757575]">Tracking performance metrics over the last 7 months.</p>
-          </div>
-          <LineChart 
-            data={[
-              { date: "Jan 23", "Compliance Score": 82, "Scan Volume": 120 },
-              { date: "Feb 23", "Compliance Score": 85, "Scan Volume": 150 },
-              { date: "Mar 23", "Compliance Score": 88, "Scan Volume": 200 },
-              { date: "Apr 23", "Compliance Score": 87, "Scan Volume": 180 },
-              { date: "May 23", "Compliance Score": 92, "Scan Volume": 220 },
-              { date: "Jun 23", "Compliance Score": 95, "Scan Volume": 250 },
-              { date: "Jul 23", "Compliance Score": 98, "Scan Volume": 310 },
-            ]}
-            index="date"
-            categories={["Compliance Score", "Scan Volume"]}
-            colors={["#111111", "#e0e0e0"]}
-            valueFormatter={(val: number) => val.toString()}
-          />
-        </Card>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <Card>
-            <div className="mb-6">
-              <h3 className="font-semibold text-[#111111]">Check Distribution</h3>
-              <p className="text-sm text-[#757575]">Volume of checks processed per engine module.</p>
-            </div>
-            <BarChart
-              data={[
-                { name: "FHIR Scanner", "Total Checks": 1400 },
-                { name: "Privacy Engine", "Total Checks": 890 },
-                { name: "SMART Logic", "Total Checks": 650 },
-                { name: "Evidence Packs", "Total Checks": 420 },
-              ]}
-              index="name"
-              categories={["Total Checks"]}
-              colors={["#111111"]}
-              valueFormatter={(val: number) => val.toString()}
-            />
-          </Card>
-          
-          <Card>
-            <div className="mb-6">
-              <h3 className="font-semibold text-[#111111]">Recent Scan Outcomes</h3>
-              <p className="text-sm text-[#757575]">Pass, warning, and failure rates from the last 24h.</p>
-            </div>
-            <div className="flex flex-col md:flex-row items-center justify-between">
-              <div className="w-full md:w-1/2">
-                <DonutChart
-                  data={[
-                    { name: "Passed", value: 85 },
-                    { name: "Warnings", value: 10 },
-                    { name: "Failed", value: 5 },
-                  ]}
-                  category="value"
-                  index="name"
-                  colors={["#111111", "#9e9e9e", "#eeeeee"]}
-                  valueFormatter={(val: number) => `${val}%`}
-                  className="h-64"
-                />
-              </div>
-              <div className="w-full md:w-1/2 mt-4 md:mt-0 flex flex-col gap-4 pl-0 md:pl-8">
-                {[
-                  { name: "Passed", value: 85, color: "bg-[#111111]" },
-                  { name: "Warnings", value: 10, color: "bg-[#9e9e9e]" },
-                  { name: "Failed", value: 5, color: "bg-[#eeeeee] border border-[#e0e0e0]" },
-                ].map((item, i) => (
-                  <div key={item.name} className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className={`w-3 h-3 rounded-full ${item.color}`} />
-                      <span className="text-sm text-[#424242] font-medium">{item.name}</span>
-                    </div>
-                    <span className="font-semibold text-[#111111]">{item.value}%</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </Card>
+        <div className="mt-8 grid grid-cols-1 gap-6 border-t border-[#eeeeee] pt-6 md:grid-cols-3">
+          <div><h3 className="text-sm font-semibold text-[#111111]">Source evidence</h3><p className="mt-2 text-sm text-[#616161]">Review file-level signals found during static analysis.</p></div>
+          <div><h3 className="text-sm font-semibold text-[#111111]">Readiness gaps</h3><p className="mt-2 text-sm text-[#616161]">Separate detected issues from items that need manual verification.</p></div>
+          <div><h3 className="text-sm font-semibold text-[#111111]">Scan history</h3><p className="mt-2 text-sm text-[#616161]">Compare scores from completed scans of your project.</p></div>
         </div>
       </section>
 

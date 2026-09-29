@@ -29,6 +29,7 @@ export function BlogPage({ onNavigate, initialSlug }: BlogPageProps) {
   const [posts, setPosts] = useState<BlogPost[]>([]);
   const [selectedPost, setSelectedPost] = useState<BlogPost | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [selectedTag, setSelectedTag] = useState<string>("all");
@@ -47,15 +48,19 @@ export function BlogPage({ onNavigate, initialSlug }: BlogPageProps) {
   const loadPosts = async () => {
     try {
       setLoading(true);
-      // Use dummy data directly
-      const dummyPosts = getDummyPosts();
-      setPosts(dummyPosts);
-      setTotalPosts(dummyPosts.length);
+      setLoadError(null);
+      const params = new URLSearchParams({ page: String(currentPage), limit: String(postsPerPage) });
+      if (selectedCategory !== 'all') params.set('category', selectedCategory);
+      if (selectedTag !== 'all') params.set('tag', selectedTag);
+      const response = await api.get(`/blog?${params.toString()}`);
+      const nextPosts = Array.isArray(response.posts) ? response.posts : [];
+      setPosts(nextPosts);
+      setTotalPosts(Number.isFinite(Number(response.total)) ? Number(response.total) : nextPosts.length);
     } catch (error) {
       console.error('Failed to load blog posts:', error);
-      // Load dummy data as fallback
-      setPosts(getDummyPosts());
-      setTotalPosts(getDummyPosts().length);
+      setPosts([]);
+      setTotalPosts(0);
+      setLoadError('Blog posts could not be loaded. No sample posts are being shown.');
     } finally {
       setLoading(false);
     }
@@ -1709,13 +1714,12 @@ jobs:
       <section className="max-w-6xl mx-auto px-8 lg:px-16 pb-24">
         {filteredPosts.length === 0 ? (
           <div className="text-center py-16">
-            <p className="text-[#757575] mb-4">No blog posts found matching your criteria.</p>
-            <button
-              onClick={() => { setSearchQuery(''); setSelectedCategory('all'); setSelectedTag('all'); }}
-              className="px-6 py-2 bg-black text-white rounded-lg hover:bg-[#1a1a1a] transition-colors"
-            >
-              Clear Filters
-            </button>
+            <p className="text-[#757575] mb-4">{loadError || 'No published blog posts match your criteria.'}</p>
+            {loadError ? (
+              <button onClick={() => void loadPosts()} className="px-6 py-2 bg-black text-white rounded-lg hover:bg-[#1a1a1a] transition-colors">Retry</button>
+            ) : (
+              <button onClick={() => { setSearchQuery(''); setSelectedCategory('all'); setSelectedTag('all'); }} className="px-6 py-2 bg-black text-white rounded-lg hover:bg-[#1a1a1a] transition-colors">Clear Filters</button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
@@ -1767,7 +1771,7 @@ jobs:
         )}
 
         {/* Pagination */}
-        {filteredPosts.length > postsPerPage && (
+        {totalPosts > postsPerPage && (
           <div className="flex justify-center items-center gap-2 mt-12">
             <button
               onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
@@ -1776,7 +1780,7 @@ jobs:
             >
               Previous
             </button>
-            {Array.from({ length: Math.ceil(filteredPosts.length / postsPerPage) }, (_, i) => i + 1).map(page => (
+            {Array.from({ length: Math.ceil(totalPosts / postsPerPage) }, (_, i) => i + 1).map(page => (
               <button
                 key={page}
                 onClick={() => setCurrentPage(page)}
@@ -1791,7 +1795,7 @@ jobs:
             ))}
             <button
               onClick={() => setCurrentPage(Math.min(Math.ceil(filteredPosts.length / postsPerPage), currentPage + 1))}
-              disabled={currentPage === Math.ceil(filteredPosts.length / postsPerPage)}
+              disabled={currentPage === Math.ceil(totalPosts / postsPerPage)}
               className="px-4 py-2 border border-[#e0e0e0] rounded-lg hover:bg-[#fafafa] transition-colors disabled:opacity-50"
             >
               Next

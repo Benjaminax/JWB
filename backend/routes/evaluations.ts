@@ -2,12 +2,10 @@ import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { logger } from '../utils/logger.js';
 import { Evaluation } from '../models/Evaluation.js';
+import { generateScanPDFReport } from '../utils/pdfGenerator.js';
 import crypto from 'crypto';
 
 const router = Router();
-
-// Generate a mock score for demo purposes (0, 1, or 2)
-const randomScore = () => Math.floor(Math.random() * 3);
 
 const ALL_CRITERIA = [
   { id: 'D1.1', domain: 'D1' }, { id: 'D1.2', domain: 'D1' }, { id: 'D1.3', domain: 'D1' }, { id: 'D1.4', domain: 'D1' }, { id: 'D1.5', domain: 'D1' },
@@ -101,6 +99,7 @@ router.post('/:id/run', requireAuth, async (req: any, res) => {
 
         const scanResult = await runFullCodeScan({
           repoInput: evaluation.githubUrl,
+          userId: evaluation.userId,
           githubToken: GITHUB_TOKEN,
           maxSizeMb: Number(process.env.SCAN_MAX_SIZE_MB || 500),
         });
@@ -154,6 +153,10 @@ router.post('/:id/run', requireAuth, async (req: any, res) => {
         evaluation.totalScore = totalScore;
         evaluation.percentage = percentage;
         evaluation.certificationLevel = certLevel;
+        evaluation.filesScanned = scanResult.filesScanned;
+        evaluation.totalIssues = scanResult.totalIssues;
+        evaluation.fileIssues = scanResult.fileIssues;
+        evaluation.restrictedFiles = scanResult.restrictedFiles?.map(({ relativePath, reason, details }) => ({ relativePath, reason, details })) || [];
         evaluation.status = 'completed';
         evaluation.completedAt = new Date();
 
@@ -230,18 +233,20 @@ router.get('/:id/report', requireAuth, async (req: any, res) => {
       return res.status(404).json({ error: 'Completed evaluation not found' });
     }
     
-    // For MVP, we return a mock PDF stream or just a generic text response masquerading as a file
-    // Ideally use pdfkit to generate a real PDF here.
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="JWB_CORE_Report_${evaluation._id}.pdf"`);
-    
-    // Sending a tiny valid blank PDF for placeholder purposes
-    const blankPdf = Buffer.from(
-      '%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> /MediaBox [0 0 612 792] /Contents 5 0 R >>\nendobj\n4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n5 0 obj\n<< /Length 44 >>\nstream\nBT\n/F1 24 Tf\n100 700 Td\n(JWB CORE Report) Tj\nET\nendstream\nendobj\nxref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000223 00000 n \n0000000311 00000 n \ntrailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n404\n%%EOF',
-      'ascii'
-    );
-    
-    return res.send(blankPdf);
+    return res.send(generateScanPDFReport({
+      id: String(evaluation._id),
+      repoName: evaluation.githubUrl,
+      overallScore: evaluation.percentage,
+      certificationLevel: evaluation.certificationLevel || 'Unrated',
+      completedAt: evaluation.completedAt || evaluation.createdAt,
+      filesScanned: evaluation.filesScanned,
+      totalIssues: evaluation.totalIssues,
+      domainScores: evaluation.domainScores,
+      fileIssues: evaluation.fileIssues,
+      restrictedFiles: evaluation.restrictedFiles,
+    }));
   } catch (error) {
     return res.status(500).json({ error: 'Internal server error' });
   }

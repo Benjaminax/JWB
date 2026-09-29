@@ -33,6 +33,17 @@ export interface ClonerResult {
   branch?: string;
 }
 
+export function getUserScanBaseDir(userId: string): string {
+  const userDirectory = crypto.createHash('sha256').update(userId).digest('hex').slice(0, 24);
+  return path.join(process.cwd(), 'scans', 'users', userDirectory);
+}
+
+export function getGitHubRepoCachePath(owner: string, repoName: string, userId?: string): string {
+  const folderName = `repo_${owner}_${repoName}`.replace(/[^a-zA-Z0-9_.-]/g, '_');
+  const baseDir = userId ? getUserScanBaseDir(userId) : path.join(process.cwd(), 'scans');
+  return path.join(baseDir, folderName);
+}
+
 /**
  * Normalise a user-supplied input into either:
  *   - A validated local absolute path
@@ -249,9 +260,9 @@ export async function cloneOrResolve(opts: ClonerOptions): Promise<ClonerResult>
     logger.info('[Cloner] GIT_ASKPASS credential script written to temp file');
   }
 
-  const folderName = `repo_${parsed.owner}_${parsed.repoName}`.replace(/[^a-zA-Z0-9_.-]/g, '_');
-  const targetBase = baseDir || path.join(process.cwd(), 'scans');
-  const targetDir = path.join(targetBase, folderName);
+  const targetDir = baseDir
+    ? path.join(baseDir, `repo_${parsed.owner}_${parsed.repoName}`.replace(/[^a-zA-Z0-9_.-]/g, '_'))
+    : getGitHubRepoCachePath(parsed.owner, parsed.repoName);
 
   try {
     // Check if directory and .git exist
@@ -403,6 +414,16 @@ export async function clearAllClonedScans(baseDir?: string): Promise<void> {
     logger.info(`[Cloner] Successfully cleared all local scans from: ${scansDir}`);
   } catch (err: any) {
     logger.warn(`[Cloner] Error clearing scans directory: ${err.message || err}`);
+  }
+}
+
+export async function clearUserClonedScans(userId: string): Promise<void> {
+  const userScanDirectory = getUserScanBaseDir(userId);
+  try {
+    await fs.rm(userScanDirectory, { recursive: true, force: true });
+    logger.info(`[Cloner] Cleared local scans for user ${userId}`);
+  } catch (err: any) {
+    logger.warn(`[Cloner] Failed to clear user scans: ${err.message || err}`);
   }
 }
 

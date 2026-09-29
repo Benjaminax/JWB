@@ -13,8 +13,8 @@ export function generateCertificatePdf({
   score,
   certificationLevel,
   repoName = "AF-HIT Target Repository",
-  evaluatedAt = new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }),
-  evaluationId = "EV-2025-05-28-001",
+  evaluatedAt = "Not recorded",
+  evaluationId = "Not saved",
 }: CertificatePdfOptions) {
   // Create Landscape A4 PDF (297mm x 210mm)
   const doc = new jsPDF({

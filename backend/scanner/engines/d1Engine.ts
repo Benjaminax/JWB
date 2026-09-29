@@ -43,6 +43,8 @@ export function runD1Engine(files: WalkedFile[]): EngineRawResult {
   const terminologyEvidence: EngineEvidence[] = [];
   const bulkExportEvidence: EngineEvidence[] = [];
   let hasSmartScopes = false;
+  let hasBulkExportOperation = false;
+  let hasNdjsonOutput = false;
 
   for (const file of sourceFiles) {
     const ast = getFileAST(file);
@@ -52,10 +54,13 @@ export function runD1Engine(files: WalkedFile[]): EngineRawResult {
     for (const resName of UNAMBIGUOUS_FHIR_RESOURCES) {
       const hasDecl = ast.hasDeclaration(new RegExp(`^${resName}$`, 'i'));
       const hasProp = ast.hasObjectProperty('resourceType', new RegExp(`^${resName}$`, 'i'));
-      const hasImp = ast.hasImport(new RegExp(`\\b${resName}\\b`, 'i'));
-      const hasCall = ast.hasCall(new RegExp(`\\b${resName}\\b`, 'i'));
+      const hasFhirImport = ast.imports.some(i =>
+        /fhir/i.test(i.source) && i.specifiers.some(specifier => specifier === resName || specifier.endsWith(`.${resName}`))
+      );
+      const codeWithoutImports = (file.sanitizedContent ?? file.content).replace(/^\s*(?:import|using)\b.*$/gm, '');
+      const hasUsedImportedType = hasFhirImport && (hasDecl || new RegExp(`\\b${resName}\\b`, 'i').test(codeWithoutImports));
 
-      if (hasDecl || hasProp || hasImp || hasCall) {
+      if (hasProp || hasUsedImportedType) {
         detectedResources.add(resName);
         if (evidence.length < 5) {
           const matchedLine = ast.findDeclarations(resName)[0]?.line ||
@@ -73,16 +78,19 @@ export function runD1Engine(files: WalkedFile[]): EngineRawResult {
     // Check ambiguous resources strictly via structural context (resourceType property, FHIR import/class)
     for (const resName of AMBIGUOUS_FHIR_RESOURCES) {
       const hasProp = ast.hasObjectProperty('resourceType', new RegExp(`^${resName}$`, 'i'));
-      const hasFhirImp = ast.imports.some(i => /fhir/i.test(i.source) && i.specifiers.includes(resName));
-      const hasFhirDecl = ast.declarations.some(d => /fhir/i.test(d.name) && d.name.includes(resName));
+      const hasFhirImp = ast.imports.some(i =>
+        /fhir/i.test(i.source) && i.specifiers.some(specifier => specifier === resName || specifier.endsWith(`.${resName}`))
+      );
+      const codeWithoutImports = (file.sanitizedContent ?? file.content).replace(/^\s*(?:import|using)\b.*$/gm, '');
+      const hasFhirUse = hasFhirImp && (ast.hasDeclaration(new RegExp(`^${resName}$`, 'i')) || new RegExp(`\\b${resName}\\b`, 'i').test(codeWithoutImports));
 
-      if (hasProp || hasFhirImp || hasFhirDecl) {
+      if (hasProp || hasFhirUse) {
         detectedResources.add(resName);
       }
     }
 
     // ── 2. AST Analysis: FHIR RESTful API Endpoints ─────────────────────────
-    const fhirRoute = ast.findRoutes(/\/fhir\/|\/r4\/|fhir|patient|observation|bundle|metadata/i)[0];
+    const fhirRoute = ast.findRoutes(/\/(?:fhir|r4)(?:\/|$)|\/(?:metadata|capabilities)$/i)[0];
     const hasFhirClientCall = ast.hasCall(/fhirclient|fhir\.get|fhir\.create|hapifhir|medplum|aidbox|Hl7\.Fhir|FhirController|IFhirDataStore|FhirService/i);
     const hasFhirEndpointProp = ast.hasObjectProperty(/fhirEndpoint|fhirUrl|resourceType|capabilityStatement/i);
     const hasFhirImport = ast.hasImport(/Hl7\.Fhir|Microsoft\.Health\.Fhir|ca\.uhn\.fhir|medplum|aidbox/i);
@@ -141,9 +149,7 @@ export function runD1Engine(files: WalkedFile[]): EngineRawResult {
     const hasTerminologyLiteral = ast.hasStringLiteral(/hl7\.org\/fhir|loinc\.org|snomed\.info|rxnorm|icd-10|valueset|codesystem/i);
     const hasTerminologyProp = ast.hasObjectProperty(/system|codesystem|valueset|codeSystem/i, /hl7|loinc|snomed|rxnorm|icd-10/i);
     const hasTerminologyDecl = ast.hasDeclaration(/snomed|loinc|valueset|codesystem|conceptmap/i);
-    const hasTerminologyImport = ast.hasImport(/ValueSet|CodeSystem|ConceptMap|Hl7\.Fhir\.Model\.ValueSet/i);
-
-    if (hasTerminologyLiteral || hasTerminologyProp || hasTerminologyDecl || hasTerminologyImport) {
+    if (hasTerminologyLiteral || hasTerminologyProp || hasTerminologyDecl) {
       terminologyEvidence.push({
         file: file.relativePath,
         line: ast.findObjectProperties(/system|codesystem|valueset/i)[0]?.line || 1,
@@ -153,18 +159,24 @@ export function runD1Engine(files: WalkedFile[]): EngineRawResult {
     }
 
     // ── 6. AST Analysis: Bulk FHIR Export (D1.5) ─────────────────────────────
-    const bulkRoute = ast.findRoutes(/\$export|bulk[-_]?export|export/i)[0];
-    const hasNdjsonProp = ast.hasObjectProperty(/contentType|accept|format/i, /ndjson|fhir\+ndjson/i);
-    const hasBulkCall = ast.hasCall(/bulkExport|\$export|ExportJob|CreateExportJob/i);
+    const bulkRoute = ast.findRoutes(/\$export|bulk[-_]?export/i)[0];
+    const hasBulkCall = ast.hasCall(/bulkExport|\$export|CreateExportJob/i);
     const hasBulkDecl = ast.hasDeclaration(/ExportJob|ExportController|BulkExport|ExportService/i);
-    const hasBulkLiteral = ast.hasStringLiteral(/\$export|application\/fhir\+ndjson|ndjson/i);
+    const hasExportOperationLiteral = ast.hasStringLiteral(/\$export/i);
+    const hasNdjsonProp = ast.hasObjectProperty(/contentType|accept|format/i, /ndjson|fhir\+ndjson/i);
+    const hasNdjsonLiteral = ast.hasStringLiteral(/application\/fhir\+ndjson|ndjson/i);
+    const hasOperation = Boolean(bulkRoute || hasBulkCall || hasBulkDecl || hasExportOperationLiteral);
+    const hasNdjson = hasNdjsonProp || hasNdjsonLiteral;
 
-    if (bulkRoute || hasNdjsonProp || hasBulkCall || hasBulkDecl || hasBulkLiteral) {
+    hasBulkExportOperation ||= hasOperation;
+    hasNdjsonOutput ||= hasNdjson;
+
+    if (hasOperation || hasNdjson) {
       bulkExportEvidence.push({
         file: file.relativePath,
         line: bulkRoute?.line || 1,
-        snippet: `$export operation / NDJSON stream handler`,
-        note: `Bulk FHIR export ($export / NDJSON) verified via AST in ${file.relativePath}`,
+        snippet: hasOperation ? `$export / bulk export operation` : 'NDJSON output format',
+        note: `Partial Bulk FHIR export evidence detected via AST in ${file.relativePath}`,
       });
     }
   }
@@ -210,8 +222,11 @@ export function runD1Engine(files: WalkedFile[]): EngineRawResult {
     warnings.push('No FHIR terminology binding patterns detected (CodeSystem, ValueSet, SNOMED, LOINC) — required for semantic interoperability');
   }
 
-  if (bulkExportEvidence.length > 0) {
-    passed.push(`Bulk FHIR export AST patterns verified ($export operation, NDJSON) in ${bulkExportEvidence.length} files`);
+  if (hasBulkExportOperation && hasNdjsonOutput) {
+    passed.push(`Bulk FHIR export operation and NDJSON output patterns detected in ${bulkExportEvidence.length} files`);
+    evidence.push(bulkExportEvidence[0]);
+  } else if (bulkExportEvidence.length > 0) {
+    warnings.push('Partial bulk export evidence detected; both a FHIR $export operation and NDJSON output are required for full credit');
     evidence.push(bulkExportEvidence[0]);
   } else {
     warnings.push('No bulk FHIR export patterns detected ($export operation, NDJSON output) — required for large-scale data exchange');
@@ -222,14 +237,14 @@ export function runD1Engine(files: WalkedFile[]): EngineRawResult {
   const d1_2_score = (fhirApiEvidence.length > 0 ? 2 : 0) as 0 | 1 | 2;
   const d1_3_score = (terminologyEvidence.length > 0 ? 2 : 0) as 0 | 1 | 2;
   const d1_4_score = (hasSmartScopes ? 2 : smartEvidence.length > 0 ? 1 : 0) as 0 | 1 | 2;
-  const d1_5_score = (bulkExportEvidence.length > 0 ? 2 : 0) as 0 | 1 | 2;
+  const d1_5_score = (hasBulkExportOperation && hasNdjsonOutput ? 2 : (hasBulkExportOperation || hasNdjsonOutput ? 1 : 0)) as 0 | 1 | 2;
 
   const criteria: CriterionResult[] = [
     { id: 'D1.1', score: d1_1_score, justification: d1_1_score === 2 ? `${detectedList.length} FHIR resource types verified via AST` : d1_1_score === 1 ? `${detectedList.length} FHIR resource types verified (partial)` : 'No FHIR resource types detected' },
     { id: 'D1.2', score: d1_2_score, justification: d1_2_score === 2 ? 'Standard FHIR REST API with AST route declarations' : d1_2_score === 1 ? 'Basic FHIR REST API patterns detected' : 'No FHIR REST API patterns detected' },
     { id: 'D1.3', score: d1_3_score, justification: d1_3_score === 2 ? 'FHIR terminology binding with CodeSystem/ValueSet/SNOMED/LOINC' : d1_3_score === 1 ? 'Some FHIR terminology patterns detected' : 'No FHIR terminology binding detected' },
     { id: 'D1.4', score: d1_4_score, justification: d1_4_score === 2 ? 'SMART on FHIR with launch scopes and OpenID Connect' : d1_4_score === 1 ? 'Basic SMART on FHIR patterns detected' : 'No SMART on FHIR authorization detected' },
-    { id: 'D1.5', score: d1_5_score, justification: d1_5_score === 2 ? 'Bulk FHIR export with NDJSON output verified via AST' : d1_5_score === 1 ? 'Basic bulk export patterns detected' : 'No bulk FHIR export detected' },
+    { id: 'D1.5', score: d1_5_score, justification: d1_5_score === 2 ? 'FHIR bulk export operation and NDJSON output patterns detected' : d1_5_score === 1 ? 'Only the bulk export operation or NDJSON output pattern was detected' : 'No bulk FHIR export evidence detected' },
   ];
 
   const totalFindings = passed.length + failed.length;

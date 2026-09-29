@@ -10,6 +10,7 @@ interface AnimatedScoreRevealProps {
   isDark: boolean;
   totalFindings?: number;
   evaluationId?: string;
+  evaluatedAt?: string;
   repoName?: string;
 }
 
@@ -18,8 +19,9 @@ export function AnimatedScoreReveal({
   certificationLevel,
   isDark,
   totalFindings,
-  evaluationId = "EV-2025-05-28-001",
-  repoName = "AF-HIT Repository",
+  evaluationId = "Not saved",
+  evaluatedAt = "Not recorded",
+  repoName = "Repository",
 }: AnimatedScoreRevealProps) {
   const [displayScore, setDisplayScore] = useState(0);
   const [isCompleted, setIsCompleted] = useState(false);
@@ -409,6 +411,7 @@ export function AnimatedScoreReveal({
               certificationLevel={certificationLevel}
               repoName={repoName}
               evaluationId={evaluationId}
+              evaluatedAt={evaluatedAt}
               isDark={isDark}
               onClose={() => setShowCertificateModal(false)}
             />

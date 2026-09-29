@@ -55,47 +55,53 @@ export function runD4Engine(files: WalkedFile[]): EngineRawResult {
   const failed: string[] = [];
   const warnings: string[] = [];
 
-  const sourceFiles = files.filter(f => SOURCE_EXTENSIONS.includes(f.ext));
+  const sourceFiles = files.filter(f => SOURCE_EXTENSIONS.includes(f.ext) && !isExcludedFile(f));
 
   const cryptoEvidence: EngineEvidence[] = [];
   const httpsEvidence: EngineEvidence[] = [];
   const insecureHttpFiles: string[] = [];
   const authEvidence: EngineEvidence[] = [];
+  const rbacEvidence: EngineEvidence[] = [];
   const sqlInjectionEvidence: EngineEvidence[] = [];
   const xssEvidence: EngineEvidence[] = [];
   const defensesHit = new Set<string>();
   const auditEvidence: EngineEvidence[] = [];
+  let hasStructuredAuditEvidence = false;
   const consentEvidence: EngineEvidence[] = [];
   const deleteEvidence: EngineEvidence[] = [];
   const exportEvidence: EngineEvidence[] = [];
   const hardcodedSecretEvidence: EngineEvidence[] = [];
 
   let hasEnvVarPattern = false;
+  let hasAes256Encryption = false;
 
   for (const file of sourceFiles) {
     const ast = getFileAST(file);
 
-    // ── D4.1: Data Encryption (AST Calls & Imports) ─────────────────────────
-    const hasCryptoImport = ast.hasImport(/crypto|bcrypt|jsonwebtoken|jose|argon2|scrypt|tweetnacl|crypto-js|System\.Security\.Cryptography|java\.security|javax\.crypto|hashlib|cryptography/i);
-    const cryptoCall = ast.findCalls(/createCipher|createCipheriv|AES|Rsa|Hmac|bcrypt|argon2|scrypt|jwt|encrypt|Decrypt|HashData|ComputeHash/i)[0];
-    const cryptoDecl = ast.findDeclarations(/Aes|Rsa|Hmac|Crypto|Cipher|Certificate|KeyVault/i)[0];
+    // Hashing and signing imports are not evidence that PHI is encrypted at rest.
+    const encryptionCall = ast.findCalls(/createCipheriv|createDecipheriv|subtle\.(encrypt|decrypt)|encrypt(Field|Data|Phi)|decrypt(Field|Data|Phi)|Cipher\.getInstance|EncryptAsync|DecryptAsync/i)[0];
+    const encryptionDecl = ast.findDeclarations(/EncryptionService|FieldEncryptor|PhiEncryptor|CryptoCipher/i)[0];
+    const hasEncryptionLibrary = ast.hasImport(/javax\.crypto|System\.Security\.Cryptography|cryptography\.hazmat\.primitives\.ciphers|tweetnacl|crypto-js/i);
 
-    if (hasCryptoImport || cryptoCall || cryptoDecl) {
+    if (encryptionCall || (encryptionDecl && hasEncryptionLibrary)) {
       cryptoEvidence.push({
         file: file.relativePath,
-        line: cryptoCall?.line || cryptoDecl?.line || 1,
-        snippet: cryptoCall?.snippet || `Import/declaration of cryptographic module via AST`,
-        note: `Cryptographic operation/module verified via AST in ${file.relativePath}`,
+        line: encryptionCall?.line || encryptionDecl?.line || 1,
+        snippet: encryptionCall?.snippet || 'Encryption service declaration with cryptographic library import',
+        note: `Potential encryption operation detected via AST in ${file.relativePath}; data coverage is not verified.`,
       });
     }
+    if (encryptionCall && ast.hasStringLiteral(/aes[-_]?256|AES256/i)) hasAes256Encryption = true;
 
-    // HTTPS / Transport Security
-    if (ast.hasObjectProperty(/ssl|secure|https/i, /true|https/i) || ast.hasCall(/https\.createServer|UseHttpsRedirection|UseHsts/i) || ast.hasStringLiteral(/https:\/\//i)) {
+    // A URL beginning with https:// is not proof that the application enforces TLS.
+    const tlsCall = ast.findCalls(/https\.createServer|tls\.createServer|UseHttpsRedirection|UseHsts|AddHttpsRedirection/i)[0];
+    const tlsProperty = ast.findObjectProperties(/httpsOnly|requireHttps|secureTransport/i)[0];
+    if (tlsCall || tlsProperty) {
       httpsEvidence.push({
         file: file.relativePath,
-        line: 1,
+        line: tlsCall?.line || tlsProperty?.line || 1,
         snippet: 'TLS/HTTPS transport configuration',
-        note: `Secure transport configuration verified via AST in ${file.relativePath}`,
+        note: `Potential TLS enforcement configuration detected via AST in ${file.relativePath}.`,
       });
     }
 
@@ -119,6 +125,16 @@ export function runD4Engine(files: WalkedFile[]): EngineRawResult {
         note: `Authentication/RBAC control verified via AST in ${file.relativePath}`,
       });
     }
+    const rbacCall = ast.findCalls(/hasPermission|requireRole|checkRole|authorizeRole|canAccess|isAuthorized/i)[0];
+    const rbacDecl = ast.findDeclarations(/RoleBasedAccess|PermissionGuard|Rbac|RoleGuard/i)[0];
+    if (rbacCall || rbacDecl) {
+      rbacEvidence.push({
+        file: file.relativePath,
+        line: rbacCall?.line || rbacDecl?.line || 1,
+        snippet: rbacCall?.snippet || 'Role/permission enforcement symbol',
+        note: `Potential role/permission enforcement detected via AST in ${file.relativePath}.`,
+      });
+    }
 
     // AST-based vulnerability signals
     // XSS: dangerouslySetInnerHTML AST property
@@ -140,8 +156,9 @@ export function runD4Engine(files: WalkedFile[]): EngineRawResult {
     if (ast.hasImport(/zod|joi|express-validator|yup|FluentValidation|DataAnnotations/i)) defensesHit.add('input-validation');
 
     // ── D4.3: Audit Logging (AST Logger Invocations) ────────────────────────
-    const auditCalls = ast.findCalls(/logger\.(info|warn|error|debug|log)|_logger|ILogger|LogInformation|LogError|LogWarning|LogDebug|winston|bunyan|pino|auditLog|accessLog|Serilog|NLog/i);
+    const auditCalls = ast.findCalls(/auditLog\.(record|write|log|info)|writeAuditEvent|recordAuditEvent|emitAuditEvent|AuditEvent|ATNA/i);
     if (auditCalls.length > 0) {
+      hasStructuredAuditEvidence = hasStructuredAuditEvidence || ast.hasCall(/auditLog\.(record|write)|writeAuditEvent|recordAuditEvent|emitAuditEvent|AuditEvent|ATNA/i);
       for (const ac of auditCalls) {
         auditEvidence.push({
           file: file.relativePath,
@@ -153,10 +170,10 @@ export function runD4Engine(files: WalkedFile[]): EngineRawResult {
     }
 
     // ── D4.4: Patient Consent & Data Rights ──────────────────────────────────
-    const consentRoute = ast.findRoutes(/consent|terms|privacy/i)[0];
+    const consentRoute = ast.findRoutes(/consent/i)[0];
     const consentDecl = ast.findDeclarations(/consent|userConsent|privacyConsent/i)[0];
-    const consentCall = ast.findCalls(/grantConsent|revokeConsent|verifyConsent|authMiddleware/i)[0];
-    if (consentRoute || consentDecl || consentCall || /consent/i.test(file.relativePath)) {
+    const consentCall = ast.findCalls(/grantConsent|revokeConsent|verifyConsent|recordConsent/i)[0];
+    if (consentRoute || consentDecl || consentCall) {
       consentEvidence.push({
         file: file.relativePath,
         line: consentRoute?.line || consentDecl?.line || 1,
@@ -205,7 +222,7 @@ export function runD4Engine(files: WalkedFile[]): EngineRawResult {
         p.valueString &&
         p.valueString.length > 16 &&
         !p.valueString.includes('process.env') &&
-        !/example|changeme|test|secret|dummy|mock/i.test(p.valueString)
+        !/^(?:example|changeme|test|secret|dummy|mock|replace[-_ ]?me)$/i.test(p.valueString)
       );
 
       for (const sp of secretProps) {
@@ -297,7 +314,7 @@ export function runD4Engine(files: WalkedFile[]): EngineRawResult {
     f.relativePath.toLowerCase().includes('.env.example') ||
     f.relativePath.toLowerCase().includes('.env.sample')
   );
-  const securityPolicyFiles = files.filter(f => /security\.md|governance|compliance/i.test(f.relativePath.toLowerCase()));
+  const securityPolicyFiles = files.filter(f => /(^|\/)security\.md$/i.test(f.relativePath));
 
   if (hardcodedSecretEvidence.length > 0) {
     failed.push(`Potential hardcoded credentials detected in ${hardcodedSecretEvidence.length} files via AST`);
@@ -313,9 +330,9 @@ export function runD4Engine(files: WalkedFile[]): EngineRawResult {
   }
 
   // Criterion-level Scores (0, 1, 2)
-  const d4_1_score = cryptoEvidence.length === 0 ? 0 : (insecureHttpFiles.length > 0 ? 1 : 2);
-  const d4_2_score = authEvidence.length === 0 ? 0 : (authEvidence.length < 3 || xssEvidence.length > 0 ? 1 : (defensesHit.size >= 1 ? 2 : 1));
-  const d4_3_score = auditEvidence.length === 0 ? 0 : (auditEvidence.length === 1 ? 1 : 2);
+  const d4_1_score = cryptoEvidence.length === 0 ? 0 : (hasAes256Encryption && httpsEvidence.length > 0 && insecureHttpFiles.length === 0 ? 2 : 1);
+  const d4_2_score = authEvidence.length === 0 ? 0 : (rbacEvidence.length > 0 && defensesHit.size >= 2 && xssEvidence.length === 0 ? 2 : 1);
+  const d4_3_score = auditEvidence.length === 0 ? 0 : (hasStructuredAuditEvidence ? 2 : 1);
 
   const consentCount = [consentEvidence.length > 0, deleteEvidence.length > 0, exportEvidence.length > 0].filter(Boolean).length;
   const d4_4_score = consentCount === 3 ? 2 : (consentCount > 0 ? 1 : 0);
@@ -326,9 +343,9 @@ export function runD4Engine(files: WalkedFile[]): EngineRawResult {
   const d4_5_score = hasHardcoded ? 0 : (hasSecurityPolicy && hasSecretHygiene ? 2 : (hasSecurityPolicy || hasSecretHygiene ? 1 : 0));
 
   const criteria: CriterionResult[] = [
-    { id: 'D4.1', score: d4_1_score, justification: d4_1_score === 2 ? 'Strong encryption and secure transport verified via AST' : d4_1_score === 1 ? 'Encryption detected, but insecure HTTP URLs found' : 'No encryption or cryptography patterns detected' },
-    { id: 'D4.2', score: d4_2_score, justification: d4_2_score === 2 ? 'Role-Based Access Control and defensive middleware verified via AST' : d4_2_score === 1 ? 'Auth patterns detected, but potential injection/XSS risks or limited auth files' : 'No authentication/authorization middleware detected' },
-    { id: 'D4.3', score: d4_3_score, justification: d4_3_score === 2 ? 'Comprehensive audit logging verified via AST (IHE ATNA compliant)' : d4_3_score === 1 ? 'Limited audit logging detected' : 'No audit logging detected' },
+    { id: 'D4.1', score: d4_1_score, justification: d4_1_score === 2 ? 'AES-256 encryption and explicit TLS configuration patterns detected; runtime/data coverage still requires verification.' : d4_1_score === 1 ? 'Potential encryption operation detected, but AES-256 plus TLS were not both verified.' : 'No encryption operation detected; hashing or signing alone does not satisfy this criterion.' },
+    { id: 'D4.2', score: d4_2_score, justification: d4_2_score === 2 ? 'Role/permission checks and multiple defensive controls detected; route-by-route enforcement still requires verification.' : d4_2_score === 1 ? 'Authentication patterns detected, but complete RBAC/route coverage is not verified.' : 'No authentication/authorization middleware detected' },
+    { id: 'D4.3', score: d4_3_score, justification: d4_3_score === 2 ? 'Structured audit-event patterns detected; coverage and retention still require verification.' : d4_3_score === 1 ? 'Audit-specific logging patterns detected; event coverage is not verified.' : 'Generic application logging is not evidence of an audit trail.' },
     { id: 'D4.4', score: d4_4_score, justification: d4_4_score === 2 ? 'Consent, GDPR Right to Erasure, and data portability fully supported' : d4_4_score === 1 ? 'Partial patient consent or data portability features detected' : 'No patient consent or portability features detected' },
     { id: 'D4.5', score: d4_5_score, justification: d4_5_score === 2 ? 'Zero hardcoded secrets and security policy (SECURITY.md) present' : d4_5_score === 1 ? 'Environment safe from hardcoded secrets, but missing explicit security policy (SECURITY.md)' : 'Potential hardcoded credentials detected in source files' },
   ];

@@ -12,6 +12,16 @@ export interface DomainScore {
   maxScore: number;
 }
 
+export interface MobileRuntimeEvaluation {
+  platform: 'android' | 'ios';
+  artifact: string;
+  status: 'not_configured' | 'no_artifact' | 'requires_xctest_bundle' | 'submitted' | 'running' | 'passed' | 'inconclusive' | 'failed';
+  provider: string;
+  matrixId?: string;
+  resultStoragePath?: string;
+  message: string;
+}
+
 export interface IEvaluation extends Document {
   githubUrl: string;
   userId: string;
@@ -21,6 +31,11 @@ export interface IEvaluation extends Document {
   totalScore: number; // Raw score out of 44
   percentage: number; // 0-100
   certificationLevel: 'Gold' | 'Silver' | 'Bronze' | 'Fail' | null;
+  mobileRuntimeTests: MobileRuntimeEvaluation[];
+  filesScanned?: number;
+  totalIssues?: number;
+  fileIssues?: Array<{ path: string; line: number; message: string; severity: 'error' | 'warning'; engine: string }>;
+  restrictedFiles?: Array<{ relativePath: string; reason: string; details: string }>;
   errorMsg?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -37,6 +52,20 @@ const domainScoreSchema = new Schema<DomainScore>({
   domainId: { type: String, required: true },
   score: { type: Number, required: true },
   maxScore: { type: Number, required: true }
+}, { _id: false });
+
+const mobileRuntimeEvaluationSchema = new Schema<MobileRuntimeEvaluation>({
+  platform: { type: String, enum: ['android', 'ios'], required: true },
+  artifact: { type: String, default: '' },
+  status: {
+    type: String,
+    enum: ['not_configured', 'no_artifact', 'requires_xctest_bundle', 'submitted', 'running', 'passed', 'inconclusive', 'failed'],
+    required: true,
+  },
+  provider: { type: String, required: true },
+  matrixId: { type: String },
+  resultStoragePath: { type: String },
+  message: { type: String, required: true },
 }, { _id: false });
 
 const evaluationSchema = new Schema<IEvaluation>({
@@ -56,6 +85,21 @@ const evaluationSchema = new Schema<IEvaluation>({
     enum: ['Gold', 'Silver', 'Bronze', 'Fail', null],
     default: null
   },
+  mobileRuntimeTests: { type: [mobileRuntimeEvaluationSchema], default: [] },
+  filesScanned: { type: Number, min: 0 },
+  totalIssues: { type: Number, min: 0 },
+  fileIssues: { type: [new Schema({
+    path: { type: String, required: true },
+    line: { type: Number, required: true },
+    message: { type: String, required: true },
+    severity: { type: String, enum: ['error', 'warning'], required: true },
+    engine: { type: String, required: true },
+  }, { _id: false })], default: [] },
+  restrictedFiles: { type: [new Schema({
+    relativePath: { type: String, required: true },
+    reason: { type: String, required: true },
+    details: { type: String, required: true },
+  }, { _id: false })], default: [] },
   errorMsg: { type: String },
   completedAt: { type: Date }
 }, {

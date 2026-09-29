@@ -6,8 +6,8 @@ export interface PDFReportData {
   overallScore: number;
   certificationLevel: string;
   completedAt: Date | string;
-  filesScanned: number;
-  totalIssues: number;
+  filesScanned?: number;
+  totalIssues?: number;
   domainScores: Array<{ domainId: string; score: number; maxScore: number }>;
   fileIssues?: Array<{ path: string; line: number; message: string; severity: string; engine: string }>;
   restrictedFiles?: Array<{ relativePath: string; reason: string; details: string }>;
@@ -81,7 +81,9 @@ export function generateScanPDFReport(data: PDFReportData): Buffer {
     
     streamContent.push('/F1 12 Tf');
     streamContent.push('0 -22 Td');
-    streamContent.push(`(Files Scanned: ${data.filesScanned}   |   Total Surfaced Issues: ${data.totalIssues}) Tj`);
+    const filesScanned = typeof data.filesScanned === 'number' ? String(data.filesScanned) : 'Not available';
+    const totalIssues = typeof data.totalIssues === 'number' ? String(data.totalIssues) : 'Not available';
+    streamContent.push(`(Files Scanned: ${filesScanned}   |   Total Surfaced Issues: ${totalIssues}) Tj`);
     
     streamContent.push('/F1 14 Tf');
     streamContent.push('0 -35 Td');

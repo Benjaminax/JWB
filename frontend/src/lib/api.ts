@@ -36,7 +36,7 @@ const onRefreshed = (token: string) => {
 const fetchWithRefresh = async (url: string, options: any) => {
   const tryRequest = async () => {
     try {
-      return await fetch(url, { ...options, headers: defaultHeaders(), credentials: 'include' });
+      return await fetch(url, { ...options, headers: { ...defaultHeaders(), ...options.headers }, credentials: 'include' });
     } catch (networkError: any) {
       // Handle network errors (like ECONNREFUSED when backend is down)
       if (networkError.name === 'AggregateError' || networkError.code === 'ECONNREFUSED' || networkError.message.includes('ECONNREFUSED')) {
@@ -85,19 +85,47 @@ const fetchWithRefresh = async (url: string, options: any) => {
 };
 
 export const api = {
+  getBlob: async (endpoint: string, options?: RequestInit) => {
+    const response: any = await fetchWithRefresh(`${API_URL}${endpoint}`, {
+      method: 'GET',
+      ...options,
+    });
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ message: 'Download failed.' }));
+      throw new Error(error.error || error.message || 'Download failed.');
+    }
+
+    return response.blob() as Promise<Blob>;
+  },
+
+  upload: async (endpoint: string, file: File) => {
+    const response: any = await fetchWithRefresh(`${API_URL}${endpoint}`, {
+      method: 'POST',
+      body: file,
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'X-Artifact-Name': encodeURIComponent(file.name),
+      },
+    });
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ message: 'Upload failed.' }));
+      throw new Error(error.error || error.message || 'Upload failed.');
+    }
+
+    return response.json();
+  },
+
   post: async (endpoint: string, body?: any, options?: RequestInit) => {
-    console.log('[API] POST request:', endpoint, body);
     const response: any = await fetchWithRefresh(`${API_URL}${endpoint}`, {
       method: 'POST',
       body: body ? JSON.stringify(body) : undefined,
       ...options
     });
     
-    console.log('[API] POST response status:', response.status);
-    
     if (!response.ok) {
       const error = await response.json().catch(() => ({ message: 'An unknown error occurred' }));
-      console.error('[API] POST error:', error);
       throw new Error(error.message || 'API request failed');
     }
     

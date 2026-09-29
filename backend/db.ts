@@ -9,9 +9,13 @@ const __dirname = path.dirname(__filename);
 // Load env vars
 dotenv.config({ path: path.resolve(__dirname, '.env') });
 
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/JWB-CORE';
+const MONGODB_URI = process.env.MONGODB_URI || (process.env.NODE_ENV === 'production' ? undefined : 'mongodb://localhost:27017/jwb-core');
 
 export async function initDb() {
+  if (!MONGODB_URI) {
+    throw new Error('MONGODB_URI must be configured before starting the backend.');
+  }
+
   try {
     await mongoose.connect(MONGODB_URI, {
       serverSelectionTimeoutMS: 5000,
@@ -22,7 +26,6 @@ export async function initDb() {
     console.log('MongoDB connected successfully.');
   } catch (error) {
     console.error('MongoDB connection error:', error);
-    // Don't exit - allow server to start without database for development
-    console.warn('⚠️  Starting server without database connection - some features may not work');
+    throw error;
   }
 }

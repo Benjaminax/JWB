@@ -15,7 +15,7 @@ const COUNTRY_NAMES = [
 ];
 
 const REGULATORY_BODY_TERMS = [
-  /moh|ministry[-_]?of[-_]?health/i,
+  /moh|ministry[\s_-]?of[\s_-]?health/i,
   /nmc|pharmacy[-_]?council/i,
   /nra|fcc/i,
   /fda.*ghana|fda.*nigeria/i,
@@ -83,8 +83,8 @@ export function runAfricaReadinessEngine(files: WalkedFile[]): EngineRawResult {
     }
 
     // ── D5.2: USSD / SMS / Async Messaging Fallback ─────────────────────────
-    const hasUssdCall = ast.hasCall(/ussd|handleUssd|AddHostedService|BackgroundService|ServiceBus|RabbitMQ|Kafka|EventGrid|SendMessage|DispatchNotification/i) || ast.hasRoute(/ussd/i) || ast.hasDeclaration(/Ussd|HostedService|BackgroundService/i);
-    const hasSmsCall = ast.hasCall(/sendSms|messages\.create|africasTalking|clickatell|twilio|infobip|PublishAsync|SendAsync/i) || ast.hasImport(/twilio|africastalking|clickatell|ServiceBus|RabbitMQ|MassTransit/i);
+    const hasUssdCall = ast.hasCall(/ussd|handleUssd/i) || ast.hasRoute(/ussd/i) || ast.hasDeclaration(/Ussd/i);
+    const hasSmsCall = ast.hasCall(/sendSms|messages\.create|africasTalking|clickatell|twilio|infobip/i) || ast.hasImport(/twilio|africastalking|clickatell/i);
 
     if (hasUssdCall) hasUssd = true;
     if (hasSmsCall) hasSms = true;
@@ -101,11 +101,7 @@ export function runAfricaReadinessEngine(files: WalkedFile[]): EngineRawResult {
     // ── D5.4: CHW & Clinical Workflow Support ─────────────────────────────────
     const hasChwSymbol = CHW_TERMS.some(t => ast.hasDeclaration(t) || ast.hasObjectProperty(t) || ast.hasStringLiteral(t));
     const hasWfSymbol = WORKFLOW_TERMS.some(t => ast.hasDeclaration(t) || ast.hasObjectProperty(t) || ast.hasRoute(t));
-    const hasFhirWorkflow = ast.hasDeclaration(/Task|CarePlan|Encounter|ServiceRequest|Practitioner|QuestionnaireResponse/i) ||
-      ast.hasObjectProperty('resourceType', /Task|CarePlan|Encounter|ServiceRequest|Practitioner|QuestionnaireResponse/i) ||
-      ast.hasImport(/Task|CarePlan|Encounter|ServiceRequest|Practitioner/i);
-
-    if ((hasChwSymbol && hasWfSymbol) || hasFhirWorkflow) {
+    if (hasChwSymbol && hasWfSymbol) {
       chwEvidence.push({
         file: file.relativePath,
         line: 1,
@@ -123,10 +119,14 @@ export function runAfricaReadinessEngine(files: WalkedFile[]): EngineRawResult {
       }
     }
 
-    const hasStandardRegulatory = ast.hasStringLiteral(/HL7|FHIR|HIPAA|ISO|GDPR|compliance|regulatory|FDA/i) ||
-      ast.hasDeclaration(/Compliance|Regulatory|FhirServer|SecurityPolicy/i);
+    const hasRegulatoryBody = REGULATORY_BODY_TERMS.some((term) =>
+      ast.stringLiterals.some((literal) => term.test(literal.value)) ||
+      ast.declarations.some((declaration) => term.test(declaration.name)) ||
+      ast.objectProperties.some((property) => term.test(property.key) || term.test(property.valueString || ''))
+    );
 
-    if (countryMatches.length > 0 || hasStandardRegulatory) {
+    if (countryMatches.length > 0 && hasRegulatoryBody) {
+      for (const country of countryMatches) matchedCountries.add(country);
       if (!regulatoryEvidence) {
         regulatoryEvidence = {
           file: file.relativePath,
@@ -222,7 +222,7 @@ export function runAfricaReadinessEngine(files: WalkedFile[]): EngineRawResult {
   ];
 
   const totalFindings = passed.length + failed.length;
-  let rawScore = 50;
+  let rawScore = 0;
   if (totalFindings > 0) {
     const passRatio = passed.length / totalFindings;
     rawScore = Math.round(passRatio * 100) - Math.min(10, warnings.length * 2);

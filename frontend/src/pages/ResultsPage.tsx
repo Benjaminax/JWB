@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronLeft, Download, Copy, Share2, UploadCloud, ChevronDown, ChevronUp, CheckCircle2, AlertTriangle, Sun, Moon } from "lucide-react";
 import { Button, Card, ProgressBar, Toast, CircularProgress } from "../components/ui";
 import { AnimatedScoreReveal } from "../components/shared/AnimatedScoreReveal";
 import { ComplianceRadar } from "../components/shared/ComplianceRadar";
 import { DiffRemediation } from "../components/shared/DiffRemediation";
+import { api } from "../lib/api";
 import appleStoreLogo from "../assets/logo/apple-store.png";
 import playStoreLogo from "../assets/logo/play-store.png";
 
@@ -11,6 +12,7 @@ interface ResultsPageProps {
   onNavigate: (page: string) => void;
   scanData?: {
     overallScore?: number;
+    evaluationId?: string | null;
     certificationLevel?: string;
     totalIssues?: number;
     evaluationTime?: string;
@@ -98,85 +100,6 @@ const CRITERION_LABELS: Record<string, string> = {
   'D5.5': 'Country-Specific Regulatory Compliance',
 };
 
-const FALLBACK_DOMAINS = [
-  {
-    name: "D1: Interoperability & FHIR",
-    score: 10,
-    max: 10,
-    criteria: [
-      { label: "FHIR R4 Base Resource Compliance", score: "2/2", pass: true },
-      { label: "FHIR RESTful API Endpoints", score: "2/2", pass: true },
-      { label: "FHIR Terminology Binding", score: "2/2", pass: true },
-      { label: "SMART on FHIR Authorization", score: "2/2", pass: true },
-      { label: "Bulk FHIR Export", score: "2/2", pass: true },
-    ],
-  },
-  {
-    name: "D2: WHO SMART Guidelines",
-    score: 8,
-    max: 8,
-    criteria: [
-      { label: "Clinical Decision Support Rules", score: "2/2", pass: true },
-      { label: "L2/L3 Guideline Representation", score: "2/2", pass: true },
-      { label: "Offline Capability & Sync", score: "2/2", pass: true },
-      { label: "Adaptive Questionnaires (SDC)", score: "2/2", pass: true },
-    ],
-  },
-  {
-    name: "D3: Shared Services",
-    score: 6,
-    max: 6,
-    criteria: [
-      { label: "OpenHIE Architecture Alignment", score: "2/2", pass: true },
-      { label: "National Health ID Integration", score: "2/2", pass: true },
-      { label: "Facility Registry Integration", score: "2/2", pass: true },
-    ],
-  },
-  {
-    name: "D4: Security & Privacy",
-    score: 10,
-    max: 10,
-    criteria: [
-      { label: "Data Encryption", score: "2/2", pass: true },
-      { label: "RBAC", score: "2/2", pass: true },
-      { label: "Audit Logging (IHE ATNA)", score: "2/2", pass: true },
-      { label: "Patient Consent Management", score: "2/2", pass: true },
-      { label: "Vulnerability Disclosure Policy", score: "2/2", pass: true },
-    ],
-  },
-  {
-    name: "D5: Africa Operational Readiness",
-    score: 10,
-    max: 10,
-    criteria: [
-      { label: "Low-Bandwidth Optimization", score: "2/2", pass: true },
-      { label: "USSD/SMS Fallback", score: "2/2", pass: true },
-      { label: "Local Deployment Support", score: "2/2", pass: true },
-      { label: "CHW Workflows", score: "2/2", pass: true },
-      { label: "Country-Specific Regulatory Compliance", score: "0/2", pass: false },
-    ],
-  },
-];
-
-const fhirJson = `{
-  "resourceType": "QuestionnaireResponse",
-  "id": "ev-2025-05-28-001",
-  "status": "completed",
-  "authored": "2025-05-28T14:23:11Z",
-  "item": [
-    {
-      "linkId": "score",
-      "text": "AF-HIT Score",
-      "answer": [{ "valueDecimal": 0.92 }]
-    },
-    {
-      "linkId": "certification",
-      "text": "Certification Level",
-      "answer": [{ "valueString": "GOLD" }]
-    }
-  ]
-}`;
-
 function normalizeResultDomains(scanData?: ResultsPageProps['scanData']): Array<{ name: string; score: number; max: number; criteria: Array<{ label: string; score: string; pass: boolean }> }> {
   const engineMap: Record<string, { name: string; max: number }> = {
     d1: { name: 'D1: Interoperability & FHIR', max: 10 },
@@ -187,7 +110,7 @@ function normalizeResultDomains(scanData?: ResultsPageProps['scanData']): Array<
   };
 
   if (!scanData?.engines) {
-    return FALLBACK_DOMAINS;
+    return [];
   }
 
   // Filter out 'appstore' and 'governance' engines from domain scores (appstore is non-scored evidence pack, governance is now part of D5)
@@ -224,8 +147,56 @@ export function ResultsPage({ onNavigate, scanData }: ResultsPageProps) {
   const [expanded, setExpanded] = useState<Set<number>>(new Set([0]));
   const [toast, setToast] = useState<{ message: string; type: "success" | "info" } | null>(null);
   const [lightMode, setLightMode] = useState(true);
+  const [fhirJson, setFhirJson] = useState<string | null>(null);
   const isDark = !lightMode;
   const domains = normalizeResultDomains(scanData);
+  const evaluationId = scanData?.evaluationId;
+
+  useEffect(() => {
+    if (!evaluationId) {
+      setFhirJson(null);
+      return;
+    }
+    let cancelled = false;
+    api.get(`/evaluations/${encodeURIComponent(evaluationId)}/fhir`)
+      .then((response) => {
+        if (!cancelled) setFhirJson(JSON.stringify(response, null, 2));
+      })
+      .catch(() => {
+        if (!cancelled) setFhirJson(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [evaluationId]);
+
+  const downloadReport = async () => {
+    if (!evaluationId) {
+      showToast('A completed, saved evaluation is required before downloading a report.', 'info');
+      return;
+    }
+    try {
+      const blob = await api.getBlob(`/github/pdf/${encodeURIComponent(evaluationId)}`);
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = `JWB_CORE_Report_${evaluationId}.pdf`;
+      anchor.click();
+      URL.revokeObjectURL(objectUrl);
+      showToast('PDF analysis report downloaded.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Could not download the evaluation report.', 'info');
+    }
+  };
+
+  const copyShareLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      showToast('Current results link copied.', 'info');
+    } catch {
+      showToast('Could not access the clipboard.', 'info');
+    }
+  };
 
   const toggleDomain = (i: number) => {
     setExpanded((prev) => {
@@ -301,31 +272,33 @@ export function ResultsPage({ onNavigate, scanData }: ResultsPageProps) {
             >
               {isDark ? <Sun size={14} strokeWidth={1.5} className="text-[#616161]" /> : <Moon size={14} strokeWidth={1.5} className="text-[#616161]" />}
             </button>
-            <span className="text-xs text-[#9e9e9e]">Evaluation ID: EV-2025-05-28-001</span>
+            <span className="text-xs text-[#9e9e9e]">Evaluation ID: {evaluationId || 'Not available'}</span>
           </div>
         </div>
 
         {/* Certification banner — Animated Score Reveal */}
         <Card>
-          <AnimatedScoreReveal
-            score={Math.max(0, Math.min(100, scanData?.overallScore ?? 92))}
-            certificationLevel={scanData?.certificationLevel ?? 'gold'}
-            isDark={isDark}
-            totalFindings={scanData?.totalIssues}
-          />
+          {typeof scanData?.overallScore === 'number' ? (
+            <AnimatedScoreReveal
+              score={Math.max(0, Math.min(100, scanData.overallScore))}
+              certificationLevel={scanData.certificationLevel ?? 'unrated'}
+              isDark={isDark}
+              totalFindings={scanData.totalIssues}
+            />
+          ) : <p className="text-sm text-[#757575]">No completed evaluation data is available.</p>}
         </Card>
 
         {/* Compliance Radar Chart */}
         <Card>
-          <ComplianceRadar domains={domains} isDark={isDark} />
+          {domains.length > 0 ? <ComplianceRadar domains={domains} isDark={isDark} /> : <p className="text-sm text-[#757575]">Domain results are unavailable until a completed evaluation is loaded.</p>}
         </Card>
 
         {/* Metrics */}
         <div className="grid grid-cols-3 gap-4">
           {[
-            { label: "AF-HIT SCORE", value: `${Math.round((scanData?.overallScore ?? 92) * 44 / 100)}/44 pts (${scanData?.overallScore ?? 92}%)` },
-            { label: "Evaluation Time", value: scanData?.evaluationTime || "1.2 min" },
-            { label: "Completed", value: scanData?.completedAt || "Latest scan" },
+            { label: "AF-HIT SCORE", value: typeof scanData?.overallScore === 'number' ? `${Math.round(scanData.overallScore * 44 / 100)}/44 pts (${scanData.overallScore}%)` : 'Not available' },
+            { label: "Evaluation Time", value: scanData?.evaluationTime || "Not recorded" },
+            { label: "Completed", value: scanData?.completedAt || "Not recorded" },
           ].map((m) => (
             <Card key={m.label} className="text-center py-5">
               <p className="text-2xl" style={{ fontFamily: "var(--font-display)", fontWeight: 600, color: accentHeadingColor }}>{m.value}</p>
@@ -336,24 +309,17 @@ export function ResultsPage({ onNavigate, scanData }: ResultsPageProps) {
 
         {/* Actions */}
         <div className="flex flex-wrap gap-3">
-          <Button variant="primary" onClick={() => {
-            const evalId = (scanData as any)?.evaluationId;
-            const repoParam = (scanData as any)?.repoName || (scanData as any)?.repo || 'Repository';
-            const scoreParam = (scanData as any)?.overallScore || 75;
-            const downloadUrl = evalId ? `/api/github/pdf/${evalId}` : `/api/github/pdf?repo=${encodeURIComponent(repoParam)}&score=${scoreParam}`;
-            window.open(downloadUrl, '_blank');
-            showToast("PDF analysis report download initiated!");
-          }}>
+          <Button variant="primary" disabled={!evaluationId} onClick={() => void downloadReport()}>
             <Download size={14} /> Download PDF Report
           </Button>
-          <Button variant="secondary" onClick={() => { navigator.clipboard.writeText(fhirJson); showToast("FHIR response copied!"); }}>
+          <Button variant="secondary" disabled={!fhirJson} onClick={() => { if (fhirJson) void navigator.clipboard.writeText(fhirJson); }}>
             <Copy size={14} /> Copy FHIR Response
           </Button>
-          <Button variant="ghost" onClick={() => showToast("Share link copied!", "info")}>
+          <Button variant="ghost" onClick={() => void copyShareLink()}>
             <Share2 size={14} /> Share Results
           </Button>
-          <Button variant="ghost" onClick={() => showToast("Submitted to registry!", "info")}>
-            <UploadCloud size={14} /> Submit to Registry
+          <Button variant="ghost" disabled title="No registry submission integration is connected.">
+            <UploadCloud size={14} /> Registry unavailable
           </Button>
         </div>
 
@@ -591,13 +557,13 @@ export function ResultsPage({ onNavigate, scanData }: ResultsPageProps) {
         <Card>
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-[#212121]">FHIR QuestionnaireResponse</h3>
-            <Button variant="ghost" onClick={() => { navigator.clipboard.writeText(fhirJson); showToast("JSON copied!"); }}>
+            <Button variant="ghost" disabled={!fhirJson} onClick={() => { if (fhirJson) void navigator.clipboard.writeText(fhirJson); }}>
               <Copy size={14} /> Copy JSON
             </Button>
           </div>
-          <pre className="bg-[#f5f5f5] rounded-lg p-4 text-xs text-[#424242] overflow-x-auto leading-5 font-mono">
-            {fhirJson}
-          </pre>
+          {fhirJson
+            ? <pre className="bg-[#f5f5f5] rounded-lg p-4 text-xs text-[#424242] overflow-x-auto leading-5 font-mono">{fhirJson}</pre>
+            : <p className="text-sm text-[#757575]">No FHIR QuestionnaireResponse is available for this evaluation.</p>}
         </Card>
       </div>
     </div>

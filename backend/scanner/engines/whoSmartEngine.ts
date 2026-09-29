@@ -66,8 +66,8 @@ export function runWhoSmartEngine(files: WalkedFile[]): EngineRawResult {
       });
     }
 
-    const execDecl = ast.findDeclarations(/PlanDefinition|ActivityDefinition|Measure|Questionnaire|ObservationComponent/i)[0];
-    const execProp = ast.findObjectProperties('resourceType', /PlanDefinition|ActivityDefinition|Measure|Questionnaire/i)[0];
+    const execDecl = ast.findDeclarations(/PlanDefinition|ActivityDefinition|Measure/i)[0];
+    const execProp = ast.findObjectProperties('resourceType', /PlanDefinition|ActivityDefinition|Measure/i)[0];
     const execImport = ast.hasImport(/PlanDefinition|ActivityDefinition|Measure/i);
     if (execDecl || execProp || execImport || isCqlFile) {
       executableEvidence.push({
@@ -92,17 +92,13 @@ export function runWhoSmartEngine(files: WalkedFile[]): EngineRawResult {
     const swCall = ast.findCalls(/navigator\.serviceWorker\.register|registerRoute|workbox/i)[0];
     const pouchCall = ast.findCalls(/new PouchDB|new Dexie|indexedDB\.open/i)[0];
     const pouchImp = ast.hasImport(/pouchdb|dexie|workbox|localforage/i);
-    const backendPersistence = ast.hasImport(/EntityFrameworkCore|Microsoft\.Data|System\.Data|MongoDB|Redis|StackExchange\.Redis/i) ||
-      ast.hasCall(/DistributedCache|IMemoryCache|DbContext|UseSqlServer|UseCosmos|UseNpgsql|UseSqlite/i) ||
-      ast.hasDeclaration(/Repository|DataStore|StorageProvider|FhirDataStore/i);
-
-    if (swCall || pouchCall || pouchImp || backendPersistence) {
+    if (swCall || pouchCall || pouchImp) {
       hasPouchOrSW = true;
       offlineEvidence.push({
         file: file.relativePath,
         line: swCall?.line || pouchCall?.line || 1,
-        snippet: swCall?.snippet || pouchCall?.snippet || 'Data Persistence / Offline / Caching AST symbol',
-        note: `Data persistence / sync / caching capability verified via AST in ${file.relativePath}`,
+        snippet: swCall?.snippet || pouchCall?.snippet || 'Client-side offline storage / service worker AST symbol',
+        note: `Client-side offline storage or service-worker pattern detected via AST in ${file.relativePath}`,
       });
     }
 
@@ -184,7 +180,7 @@ export function runWhoSmartEngine(files: WalkedFile[]): EngineRawResult {
   ];
 
   const totalFindings = passed.length + failed.length;
-  let rawScore = 50;
+  let rawScore = 0;
   if (totalFindings > 0) {
     const passRatio = passed.length / totalFindings;
     rawScore = Math.round(passRatio * 100) - Math.min(10, warnings.length * 2);

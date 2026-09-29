@@ -82,21 +82,28 @@ JWB3/
 │   │   │   └── theme.css      # Design tokens
 │   │   ├── App.tsx            # Hash-based router
 │   │   └── main.tsx           # React root mount
+│   ├── docs/                  # Frontend documentation
+│   │   └── ARCHITECTURE.md    # This file
 │   ├── index.html
 │   ├── postcss.config.mjs
 │   └── vite.config.ts
 │
-├── docs/
-│   └── ARCHITECTURE.md        # This file
-├── guidelines/
-│   └── Guidelines.md
-├── logs/
-│   └── app.log
-├── backups/                   # Auto-generated database backups
+├── devops/                    # DevOps and infrastructure
+│   ├── .github/               # GitHub Actions workflows
+│   ├── docs/                  # Documentation files
+│   │   ├── AGENTS.md
+│   │   ├── OAUTH_SETUP.md
+│   │   ├── REORGANIZATION_SUMMARY.md
+│   │   └── af-hit-score-framework.md
+│   ├── guidelines/            # Project guidelines
+│   ├── logs/                  # Application logs
+│   ├── backups/               # Auto-generated database backups
+│   ├── tests/                 # Test files
+│   ├── tsconfig.json          # TypeScript configuration
+│   └── pnpm-workspace.yaml    # PNPM workspace configuration
 ├── .gitignore
 ├── package.json               # Root — runs both dev servers via concurrently
 ├── package-lock.json
-├── pnpm-workspace.yaml
 └── README.md
 ```
 

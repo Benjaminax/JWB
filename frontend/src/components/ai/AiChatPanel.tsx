@@ -1,15 +1,32 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Send, Trash2, User, Loader2, Copy, Check } from 'lucide-react';
+import { Send, Trash2, User, Loader2, Copy, Check, ImagePlus, MonitorUp, X } from 'lucide-react';
 import typingIcon from '../../assets/TYPING.webp';
 import aiPic from '../../assets/AI PIC.webp';
 
 export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  attachments?: ChatImageAttachment[];
   timestamp?: string;
   // If the message was truncated for preview, fullContent holds the full text and truncated is true
   fullContent?: string;
   truncated?: boolean;
+}
+
+interface ChatImageAttachment {
+  name: string;
+  type: string;
+  size: number;
+  dataUrl?: string;
+}
+
+function messagesForStorage(messages: ChatMessage[]): ChatMessage[] {
+  return messages.map(({ attachments, ...message }) => ({
+    ...message,
+    ...(attachments?.length ? {
+      attachments: attachments.map(({ name, type, size }) => ({ name, type, size })),
+    } : {}),
+  }));
 }
 
 interface ChatSession {
@@ -48,6 +65,7 @@ interface AiChatPanelProps {
   onApplyCodeSuggestion?: (filePath: string, newContent: string) => void;
   /** If provided, automatically send this prompt once when the component mounts or the value changes */
   autoPrompt?: string | null;
+  onAutoPromptConsumed?: () => void;
   /** Whether to use light mode */
   lightMode?: boolean;
 }
@@ -233,6 +251,19 @@ function MessageBubble({ msg, compact, lightMode }: { msg: ChatMessage; compact:
         <div className="space-y-0.5">
           {renderContent(msg.content)}
         </div>
+        {msg.attachments?.length ? (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {msg.attachments.map((attachment, index) => (
+              attachment.dataUrl ? (
+                <img key={`${attachment.name}-${index}`} src={attachment.dataUrl} alt={attachment.name} className="max-h-44 max-w-[240px] rounded-lg object-contain" />
+              ) : (
+                <span key={`${attachment.name}-${index}`} className={`rounded-md border px-2 py-1 text-[10px] ${lightMode ? 'border-gray-200 bg-white text-gray-600' : 'border-white/10 bg-white/5 text-neutral-300'}`}>
+                  {attachment.name}
+                </span>
+              )
+            ))}
+          </div>
+        ) : null}
 
         {/* Copy message button */}
         {!isUser && (
@@ -299,7 +330,7 @@ function TypingIndicator({ lightMode }: { lightMode?: boolean }) {
   );
 }
 
-export function AiChatPanel({
+export const AiChatPanel = function AiChatPanel({
   initialContext,
   quickActions,
   compact = false,
@@ -314,17 +345,22 @@ export function AiChatPanel({
   onApplyCodeSuggestion: _onApplyCodeSuggestion,
   persistenceKey = undefined,
   autoPrompt = null,
+  onAutoPromptConsumed,
   lightMode = false,
 }: AiChatPanelProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [chatSessions, setChatSessions] = useState<ChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [input, setInput] = useState('');
+  const [pendingAttachments, setPendingAttachments] = useState<ChatImageAttachment[]>([]);
+  const [attachmentError, setAttachmentError] = useState('');
+  const [isCapturingScreen, setIsCapturingScreen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [displayedText, setDisplayedText] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
   const typingRef = useRef<number | null>(null);
   const autoPromptSentRef = useRef<string | null>(null);
   const persistenceKeyRef = useRef<string | null>(null);
@@ -398,11 +434,11 @@ export function AiChatPanel({
   useEffect(() => {
     if (!currentPersistenceKey || typeof window === 'undefined') return;
     try {
-      window.localStorage.setItem(currentPersistenceKey, JSON.stringify(messages));
+      window.localStorage.setItem(currentPersistenceKey, JSON.stringify(messagesForStorage(messages)));
     } catch (err) {
       console.warn('Failed to persist AI chat history, retrying with a trimmed history snapshot:', err);
       try {
-        const trimmedMessages = messages.slice(-20);
+        const trimmedMessages = messagesForStorage(messages.slice(-20));
         window.localStorage.setItem(currentPersistenceKey, JSON.stringify(trimmedMessages));
       } catch {
         console.warn('Could not persist AI chat history because local storage is full.');
@@ -516,8 +552,86 @@ export function AiChatPanel({
     typingRef.current = window.setTimeout(step, perSegmentMs);
   }, []);
 
+  const handleImageFiles = async (files: File[]) => {
+    const imageFiles = files.filter((file) => file.type.startsWith('image/'));
+    const oversizedFiles = imageFiles.filter((file) => file.size > 2 * 1024 * 1024);
+    const availableSlots = Math.max(0, 4 - pendingAttachments.length);
+    const acceptedFiles = imageFiles.filter((file) => file.size <= 2 * 1024 * 1024).slice(0, availableSlots);
+    const rejectedCount = files.length - acceptedFiles.length;
+
+    if (!acceptedFiles.length) {
+      setAttachmentError(rejectedCount ? 'Attach up to 4 images, 2 MB each.' : 'Choose an image file.');
+      return;
+    }
+
+    setAttachmentError(oversizedFiles.length || rejectedCount > oversizedFiles.length
+      ? 'Some files were skipped. Attach up to 4 images, 2 MB each.'
+      : '');
+
+    const loadedAttachments = await Promise.all(acceptedFiles.map((file) => new Promise<ChatImageAttachment | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string'
+        ? { name: file.name, type: file.type, size: file.size, dataUrl: reader.result }
+        : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(file);
+    })));
+    setPendingAttachments((previous) => [...previous, ...loadedAttachments.filter((attachment): attachment is ChatImageAttachment => Boolean(attachment))]);
+  };
+
+  const captureScreen = async () => {
+    if (pendingAttachments.length >= 4) {
+      setAttachmentError('Remove an image before attaching another.');
+      return;
+    }
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      setAttachmentError('Screen capture is unavailable here. Attach an image file instead.');
+      return;
+    }
+
+    setIsCapturingScreen(true);
+    let stream: MediaStream | null = null;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      const video = document.createElement('video');
+      video.srcObject = stream;
+      await video.play();
+      await new Promise<void>((resolve) => {
+        if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) resolve();
+        else video.addEventListener('loadeddata', () => resolve(), { once: true });
+      });
+
+      const scale = Math.min(1, 1600 / Math.max(video.videoWidth, video.videoHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+      const size = Math.round((dataUrl.length * 3) / 4);
+      if (size > 2 * 1024 * 1024) {
+        setAttachmentError('Capture is larger than 2 MB. Try a smaller window or attach a compressed image.');
+        return;
+      }
+
+      setPendingAttachments((previous) => [...previous, {
+        name: `screen-capture-${Date.now()}.jpg`,
+        type: 'image/jpeg',
+        size,
+        dataUrl,
+      }]);
+      setAttachmentError('');
+    } catch {
+      setAttachmentError('Screen capture was cancelled or failed.');
+    } finally {
+      stream?.getTracks().forEach((track) => track.stop());
+      setIsCapturingScreen(false);
+    }
+  };
+
   const sendMessage = useCallback(async (promptOverride?: string) => {
     let text = (promptOverride || input).trim();
+    const attachmentsToSend = pendingAttachments;
+    if (!text && attachmentsToSend.length) text = 'Please review the attached image(s).';
     if (!text || isLoading) return;
 
     // If the user asked for an expansion (exact phrase 'explain more'), build an expansion request
@@ -536,17 +650,29 @@ export function AiChatPanel({
       text = `Please explain more about the previous answer and expand with details. Previous answer:\n\n${contextText}`;
     }
 
-    const userMsg: ChatMessage = { role: 'user', content: text, timestamp: new Date().toISOString() };
+    const userMsg: ChatMessage = {
+      role: 'user',
+      content: text,
+      ...(attachmentsToSend.length ? { attachments: attachmentsToSend } : {}),
+      timestamp: new Date().toISOString(),
+    };
     const newMessages = [...messages, userMsg];
     setMessages(newMessages);
     setInput('');
+    setPendingAttachments([]);
+    setAttachmentError('');
     setIsLoading(true);
 
     // Track if this is the first message to set title from AI response
     const isFirstMessage = messages.length === 0;
 
     // Build history for API
-    const history = messages.map(m => ({ role: m.role, content: m.content }));
+    const history = messages.map(m => ({
+      role: m.role,
+      content: m.attachments?.length
+        ? `${m.content}\n[Attached image files: ${m.attachments.map((attachment) => attachment.name).join(', ')}. Image contents are not available to the text-only assistant.]`
+        : m.content,
+    }));
     if (initialContext && messages.length === 0) {
       history.unshift({ role: 'user', content: `[Context]: ${initialContext}` });
     }
@@ -646,7 +772,9 @@ ${variationNote}`;
 
         const payload = {
           sessionId: currentPersistenceKey || repoName || workspacePath || `session-${Date.now()}`,
-          message: text,
+          message: attachmentsToSend.length
+            ? `${text}\n\n[Attached image files: ${attachmentsToSend.map((attachment) => attachment.name).join(', ')}. The configured assistant is text-only and cannot inspect image pixels. Do not claim to have viewed these images; ask the user to describe relevant details.]`
+            : text,
           history: outgoingHistory,
           workspacePath,
           repoName,
@@ -744,7 +872,12 @@ ${variationNote}`;
         timestamp: new Date().toISOString()
       }]);
     }
-  }, [input, isLoading, messages, initialContext, animateText, issues, repoContext, workspaceFiles, workspacePath, repoName, activeSessionId]);
+  }, [input, isLoading, messages, pendingAttachments, initialContext, animateText, issues, repoContext, workspaceFiles, workspacePath, repoName, activeSessionId]);
+
+  const sendMessageRef = useRef(sendMessage);
+  const onAutoPromptConsumedRef = useRef(onAutoPromptConsumed);
+  useEffect(() => { sendMessageRef.current = sendMessage; }, [sendMessage]);
+  useEffect(() => { onAutoPromptConsumedRef.current = onAutoPromptConsumed; }, [onAutoPromptConsumed]);
 
   // If parent provided an autoPrompt, send it once when it changes.
   // Reset the send guard when autoPrompt is cleared so repeated identical prompts can be retried.
@@ -756,10 +889,11 @@ ${variationNote}`;
     if (autoPromptSentRef.current === autoPrompt) return;
     autoPromptSentRef.current = autoPrompt;
     const t = window.setTimeout(() => {
-      sendMessage(autoPrompt);
+      void sendMessageRef.current(autoPrompt);
+      onAutoPromptConsumedRef.current?.();
     }, 120);
     return () => window.clearTimeout(t);
-  }, [autoPrompt, sendMessage]);
+  }, [autoPrompt]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -783,6 +917,8 @@ ${variationNote}`;
     setChatSessions(prev => [...prev, newSession]);
     setActiveSessionId(newSession.id);
     setMessages([]);
+    setPendingAttachments([]);
+    setAttachmentError('');
     setDisplayedText('');
     if (typingRef.current) {
       clearTimeout(typingRef.current);
@@ -793,6 +929,8 @@ ${variationNote}`;
 
   const clearChat = () => {
     setMessages([]);
+    setPendingAttachments([]);
+    setAttachmentError('');
     setDisplayedText('');
     if (typingRef.current) {
       clearTimeout(typingRef.current);
@@ -813,7 +951,7 @@ ${variationNote}`;
           <span className={`w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse`} />
         </div>
         {messages.length > 0 && (
-          <button onClick={clearChat} className={`flex items-center gap-1 transition-colors ${lightMode ? 'text-gray-500 hover:text-gray-900' : 'text-neutral-500 hover:text-white'}`}>
+          <button onClick={clearChat} className={`flex items-center gap-1 transition-all duration-150 hover:-translate-y-0.5 active:scale-95 ${lightMode ? 'text-gray-500 hover:text-gray-900' : 'text-neutral-500 hover:text-white'}`}>
             <Trash2 size={12} />
             <span className="text-[10px]">Clear</span>
           </button>
@@ -836,7 +974,7 @@ ${variationNote}`;
           </div>
           <button
             onClick={createNewConversation}
-            className={`rounded-full border px-3 py-1 text-[11px] transition ${lightMode ? 'border-gray-300 bg-gray-100 text-gray-900 hover:bg-gray-200' : 'border-white/10 bg-white/5 text-white hover:bg-white/10'}`}
+            className={`rounded-full border px-3 py-1 text-[11px] transition-all duration-150 hover:-translate-y-0.5 active:scale-95 ${lightMode ? 'border-gray-300 bg-gray-100 text-gray-900 hover:bg-gray-200' : 'border-white/10 bg-white/5 text-white hover:bg-white/10'}`}
           >
             + New conversation
           </button>
@@ -881,7 +1019,7 @@ ${variationNote}`;
             <button
               key={i}
               onClick={() => sendMessage(qa.prompt)}
-              className={`px-2.5 py-1 border rounded-full text-[10px] transition-all ${lightMode ? 'bg-gray-100 hover:bg-gray-200 border-gray-300 text-gray-700 hover:text-gray-900' : 'bg-white/5 hover:bg-white/10 border-white/10 text-neutral-300 hover:text-white'}`}
+              className={`px-2.5 py-1 border rounded-full text-[10px] transition-all duration-150 hover:-translate-y-0.5 active:scale-95 ${lightMode ? 'bg-gray-100 hover:bg-gray-200 border-gray-300 text-gray-700 hover:text-gray-900' : 'bg-white/5 hover:bg-white/10 border-white/10 text-neutral-300 hover:text-white'}`}
             >
               {qa.label}
             </button>
@@ -890,13 +1028,44 @@ ${variationNote}`;
       )}
 
       {/* Input — AI command bar */}
-      <div className={`shrink-0 ${compact ? 'p-2.5' : 'p-4'}`}>
-        <div
-          className={`relative rounded-2xl border backdrop-blur-sm transition-all focus-within:ring-1 focus-within:ring-neutral-600/30 ${compact ? 'px-3 py-2' : 'px-4 py-3'} ${lightMode ? 'border-gray-300 bg-gray-100/50 focus-within:ring-gray-400/30' : 'border-white/10 bg-neutral-900/50'}`}
-        >
-          <div className="flex items-end gap-2.5">
-            
-            <textarea
+      <div className={`shrink-0 ${compact ? 'p-2.5' : 'px-4 pb-5 pt-3'}`}>
+        <div className={`mx-auto w-full ${compact ? '' : 'max-w-5xl'}`}>
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden"
+            onChange={(event) => {
+              const files = Array.from(event.currentTarget.files ?? []);
+              event.currentTarget.value = '';
+              void handleImageFiles(files);
+            }}
+          />
+
+          {pendingAttachments.length > 0 && (
+            <div className="mb-2 flex flex-wrap gap-2">
+              {pendingAttachments.map((attachment, index) => (
+                <div key={`${attachment.name}-${index}`} className={`relative h-16 w-16 overflow-hidden rounded-lg border ${lightMode ? 'border-gray-200 bg-gray-50' : 'border-white/10 bg-white/5'}`}>
+                  <img src={attachment.dataUrl} alt={attachment.name} className="h-full w-full object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => setPendingAttachments((previous) => previous.filter((_, itemIndex) => itemIndex !== index))}
+                    title={`Remove ${attachment.name}`}
+                    aria-label={`Remove ${attachment.name}`}
+                    className={`absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full shadow-sm ${lightMode ? 'bg-white text-gray-700' : 'bg-black/80 text-white'}`}
+                  ><X size={12} /></button>
+                </div>
+              ))}
+            </div>
+          )}
+          {attachmentError && <p className="mb-2 text-xs text-rose-500" role="status">{attachmentError}</p>}
+
+          <div
+            className={`relative mx-auto w-full rounded-2xl border shadow-sm transition-all duration-200 ${compact ? 'px-3 py-2' : 'px-3 py-2.5'} ${lightMode ? 'border-gray-200 bg-white focus-within:border-gray-400 focus-within:ring-2 focus-within:ring-black/5' : 'border-white/10 bg-[#121316] focus-within:border-white/20 focus-within:ring-2 focus-within:ring-white/5'}`}
+          >
+            <div className="flex items-end gap-2">
+              <textarea
               ref={textareaRef}
               value={input}
               onChange={e => {
@@ -907,28 +1076,55 @@ ${variationNote}`;
               onKeyDown={handleKeyDown}
               placeholder={placeholder}
               rows={1}
-              style={{ resize: 'none', height: 'auto', minHeight: compact ? '22px' : '28px', maxHeight: compact ? '96px' : '140px', overflow: 'hidden' }} onWheel={(e) => { e.preventDefault(); }}
-              className={`flex-1 rounded-lg outline-none leading-relaxed ${compact ? 'text-[11px] py-1 px-2' : 'text-sm py-2 px-3'} ${lightMode ? 'bg-white text-gray-900 placeholder:text-gray-400' : 'bg-neutral-800/30 text-white placeholder:text-neutral-400'}`}
-            />
-            <button
-              onClick={() => sendMessage()}
-              disabled={isLoading || !input.trim()}
-              title="Send message"
-              className={`shrink-0 rounded-xl flex items-center justify-center transition-all disabled:opacity-35 ${
-                input.trim() && !isLoading
-                  ? `${lightMode ? 'bg-gray-600 hover:bg-gray-700 text-white' : 'bg-blue-600 hover:bg-blue-700 text-white'}`
-                  : `${lightMode ? 'bg-transparent border border-gray-300 text-gray-400 hover:bg-gray-100' : 'bg-transparent border border-white/10 text-neutral-400 hover:bg-white/2'}`
-              } ${compact ? 'w-8 h-8' : 'w-9 h-9'}`}
-            >
-              {isLoading
-                ? <Loader2 size={compact ? 13 : 14} className="animate-spin" />
-                : <Send size={compact ? 13 : 14} />
-              }
-            </button>
+              aria-label="Message the AI assistant"
+              style={{ resize: 'none', height: 'auto', minHeight: compact ? '22px' : '34px', maxHeight: compact ? '96px' : '160px', overflow: 'hidden' }}
+              className={`min-w-0 flex-1 rounded-lg bg-transparent px-3 outline-none leading-relaxed ${compact ? 'text-[11px] py-1' : 'text-sm py-2'} ${lightMode ? 'text-gray-900 placeholder:text-gray-400' : 'text-white placeholder:text-neutral-400'}`}
+              />
+            </div>
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => imageInputRef.current?.click()}
+                  disabled={pendingAttachments.length >= 4}
+                  title="Attach images (up to 4, 2 MB each)"
+                  aria-label="Attach images"
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors disabled:opacity-40 ${lightMode ? 'text-gray-600 hover:bg-gray-100' : 'text-neutral-300 hover:bg-white/10'}`}
+                ><ImagePlus size={15} /> {!compact && 'Attach'}</button>
+                <button
+                  type="button"
+                  onClick={() => void captureScreen()}
+                  disabled={isCapturingScreen || pendingAttachments.length >= 4}
+                  title="Capture a browser tab or screen"
+                  aria-label="Capture screen"
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors disabled:opacity-40 ${lightMode ? 'text-gray-600 hover:bg-gray-100' : 'text-neutral-300 hover:bg-white/10'}`}
+                ><MonitorUp size={14} /> {!compact && (isCapturingScreen ? 'Capturing…' : 'Capture')}</button>
+              </div>
+              <div className="flex min-w-0 items-center gap-2">
+                {pendingAttachments.length > 0 && !compact && (
+                  <span className={`hidden truncate text-[10px] sm:block ${lightMode ? 'text-gray-500' : 'text-neutral-500'}`}>Images remain local; this assistant receives text only.</span>
+                )}
+                <button
+                  onClick={() => sendMessage()}
+                  disabled={isLoading || (!input.trim() && pendingAttachments.length === 0)}
+                  title="Send message"
+                  aria-label="Send message"
+                  className={`flex shrink-0 items-center justify-center rounded-full transition-all duration-150 hover:scale-105 active:scale-95 disabled:scale-100 disabled:opacity-40 ${
+                    (input.trim() || pendingAttachments.length > 0) && !isLoading
+                      ? `${lightMode ? 'bg-[#111827] text-white hover:bg-[#27272a]' : 'bg-[#f3f4f6] text-[#111827] hover:bg-white'}`
+                      : `${lightMode ? 'border border-gray-200 bg-gray-50 text-gray-400 hover:bg-gray-100' : 'border border-white/10 bg-white/5 text-neutral-400 hover:bg-white/10'}`
+                  } ${compact ? 'w-8 h-8' : 'w-9 h-9'}`}
+                >
+                  {isLoading
+                    ? <Loader2 size={compact ? 13 : 14} className="animate-spin" />
+                    : <Send size={compact ? 13 : 14} />
+                  }
+                </button>
+              </div>
+            </div>
           </div>
-          
         </div>
       </div>
     </div>
   );
-}
+};

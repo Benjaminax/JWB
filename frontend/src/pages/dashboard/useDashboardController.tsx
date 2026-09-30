@@ -257,8 +257,8 @@ function renderStackIcon(name: string, size = 18, darkMode = true) {
   }
 
   const cfg = KNOWN_STACK_CONFIGS[norm];
-  const Icon = cfg?.fallbackIcon ?? FALLBACK_STACK_ICONS[norm] ?? FileCode;
-  return <Icon size={size} style={{ color: darkMode ? "#ffffff" : "#111827" }} />;
+  const Icon = (cfg?.fallbackIcon ?? FALLBACK_STACK_ICONS[norm] ?? FileCode) as any;
+  return <span style={{ color: darkMode ? "#ffffff" : "#111827", display: "inline-flex" }}><Icon size={size} /></span>;
 }
 
 function renderSidebarStackIcon(name: string, size = 20, darkMode = true) {
@@ -281,7 +281,7 @@ function renderSidebarStackIcon(name: string, size = 20, darkMode = true) {
   return renderStackIcon(norm, size, darkMode);
 }
 
-const PERSISTED_ICON_COMPONENTS: Record<string, React.ComponentType<{ size?: number; className?: string }>> = {
+const PERSISTED_ICON_COMPONENTS: Record<string, React.ComponentType<{ size?: number; className?: string; style?: React.CSSProperties }>> = {
   shield: Shield,
   fileCode: FileCode,
   award: Award,
@@ -1296,8 +1296,8 @@ export function useDashboardController(onNavigate: (page: string) => void) {
       }));
   
       const firstDetectedStack = detectedLangs
-        .map((lang) => mapDetectedLanguageToStack(lang))
-        .find((lang): lang is string => Boolean(lang));
+        .map((lang: any) => mapDetectedLanguageToStack(lang))
+        .find((lang: string | null): lang is string => Boolean(lang));
       setSelectedStack(firstDetectedStack ?? nextStacks[0] ?? 'typescript');
       setActiveTab('overview');
   
@@ -1787,7 +1787,7 @@ export function useDashboardController(onNavigate: (page: string) => void) {
         onNavigate={setActiveTab}
         onShowToast={showToast}
         onSaveEngine={() => {
-          showToast("Custom engine persistence and rule execution are not implemented. No engine was saved.", "info");
+          showToast("Custom engine persistence and rule execution are not implemented. No engine was saved.");
         }}
       />
     );

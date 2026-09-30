@@ -257,6 +257,8 @@ export function PricingPageEditor({ onBack }: PricingPageEditorProps) {
               <div>
                 <label className="block text-sm font-medium text-[#333] mb-2">Title</label>
                 <input
+                  id="input-pricing-title"
+                  name="title"
                   type="text"
                   value={content.title || ''}
                   onChange={(e) => setContent(prev => ({ ...prev, title: e.target.value }))}
@@ -266,6 +268,8 @@ export function PricingPageEditor({ onBack }: PricingPageEditorProps) {
               <div>
                 <label className="block text-sm font-medium text-[#333] mb-2">Subtitle</label>
                 <textarea
+                  id="input-pricing-subtitle"
+                  name="subtitle"
                   value={content.subtitle || ''}
                   onChange={(e) => setContent(prev => ({ ...prev, subtitle: e.target.value }))}
                   className="w-full px-4 py-2 border border-[#e0e0e0] rounded-lg focus:outline-none focus:ring-2 focus:ring-black"
@@ -302,6 +306,8 @@ export function PricingPageEditor({ onBack }: PricingPageEditorProps) {
                   <div className="space-y-4 pr-8">
                     <div className="flex items-center gap-4">
                       <input
+                        id={`input-plan-name-${index}`}
+                        name={`plan-name-${index}`}
                         type="text"
                         value={plan.name}
                         onChange={(e) => updatePlan(index, 'name', e.target.value)}
@@ -310,6 +316,8 @@ export function PricingPageEditor({ onBack }: PricingPageEditorProps) {
                       />
                       <label className="flex items-center gap-2 cursor-pointer">
                         <input
+                          id={`input-plan-popular-${index}`}
+                          name={`plan-popular-${index}`}
                           type="checkbox"
                           checked={plan.popular}
                           onChange={(e) => updatePlan(index, 'popular', e.target.checked)}
@@ -319,6 +327,8 @@ export function PricingPageEditor({ onBack }: PricingPageEditorProps) {
                       </label>
                     </div>
                     <textarea
+                      id={`input-plan-desc-${index}`}
+                      name={`plan-desc-${index}`}
                       value={plan.description}
                       onChange={(e) => updatePlan(index, 'description', e.target.value)}
                       className="w-full px-4 py-2 border border-[#e0e0e0] rounded-lg focus:outline-none focus:ring-2 focus:ring-black"
@@ -329,6 +339,8 @@ export function PricingPageEditor({ onBack }: PricingPageEditorProps) {
                       <div className="flex-1">
                         <label className="block text-sm font-medium text-[#333] mb-2">Price</label>
                         <input
+                          id={`input-plan-price-${index}`}
+                          name={`plan-price-${index}`}
                           type="number"
                           value={plan.price}
                           onChange={(e) => updatePlan(index, 'price', parseFloat(e.target.value))}
@@ -338,6 +350,8 @@ export function PricingPageEditor({ onBack }: PricingPageEditorProps) {
                       <div className="flex-1">
                         <label className="block text-sm font-medium text-[#333] mb-2">Period</label>
                         <select
+                          id={`select-plan-period-${index}`}
+                          name={`plan-period-${index}`}
                           value={plan.period}
                           onChange={(e) => updatePlan(index, 'period', e.target.value)}
                           className="w-full px-4 py-2 border border-[#e0e0e0] rounded-lg focus:outline-none focus:ring-2 focus:ring-black"
@@ -350,6 +364,8 @@ export function PricingPageEditor({ onBack }: PricingPageEditorProps) {
                     <div>
                       <label className="block text-sm font-medium text-[#333] mb-2">CTA Button Text</label>
                       <input
+                        id={`input-plan-cta-${index}`}
+                        name={`plan-cta-${index}`}
                         type="text"
                         value={plan.ctaText}
                         onChange={(e) => updatePlan(index, 'ctaText', e.target.value)}
@@ -372,6 +388,8 @@ export function PricingPageEditor({ onBack }: PricingPageEditorProps) {
                           <div key={fi} className="flex items-center gap-2">
                             <CheckCircle2 size={16} className="text-green-500 flex-shrink-0" />
                             <input
+                              id={`input-plan-feature-${index}-${fi}`}
+                              name={`plan-feature-${index}-${fi}`}
                               type="text"
                               value={feature}
                               onChange={(e) => updateFeature(index, fi, e.target.value)}

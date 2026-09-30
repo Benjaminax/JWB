@@ -153,6 +153,8 @@ export function EvaluationsHistory({ onNavigate, isDark = true }: EvaluationsHis
           <div className="flex-1 relative">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: isDark ? "#6b7280" : "#9ca3af" }} />
             <input
+              id="input-evaluations-search"
+              name="search"
               type="text"
               value={search}
               onChange={(e) => { setSearch(e.target.value); setPage(1); }}
@@ -166,6 +168,8 @@ export function EvaluationsHistory({ onNavigate, isDark = true }: EvaluationsHis
             />
           </div>
           <select
+            id="select-evaluations-status"
+            name="status"
             className="text-sm border-l pl-3 outline-none cursor-pointer h-10"
             style={{
               backgroundColor: "transparent",

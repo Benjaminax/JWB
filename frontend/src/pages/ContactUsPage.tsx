@@ -163,6 +163,8 @@ export function ContactUsPage({ onNavigate }: ContactUsPageProps) {
                     <div className="space-y-2">
                       <label className="text-sm font-medium text-[#111111]">Full Name</label>
                       <input 
+                        id="input-contact-name"
+                        name="name"
                         type="text" 
                         required
                         value={formState.name}
@@ -174,6 +176,8 @@ export function ContactUsPage({ onNavigate }: ContactUsPageProps) {
                     <div className="space-y-2">
                       <label className="text-sm font-medium text-[#111111]">Email Address</label>
                       <input 
+                        id="input-contact-email"
+                        name="email"
                         type="email" 
                         required
                         value={formState.email}
@@ -187,6 +191,8 @@ export function ContactUsPage({ onNavigate }: ContactUsPageProps) {
                   <div className="space-y-2">
                     <label className="text-sm font-medium text-[#111111]">How can we help you?</label>
                     <select 
+                      id="input-contact-subject"
+                      name="subject"
                       value={formState.subject}
                       onChange={(e) => setFormState({...formState, subject: e.target.value})}
                       className="w-full px-4 py-3 border border-[#e0e0e0] rounded-xl focus:outline-none focus:ring-2 focus:ring-black focus:border-transparent transition-all bg-white"
@@ -201,6 +207,8 @@ export function ContactUsPage({ onNavigate }: ContactUsPageProps) {
                   <div className="space-y-2">
                     <label className="text-sm font-medium text-[#111111]">Message</label>
                     <textarea 
+                      id="input-contact-message"
+                      name="message"
                       required
                       value={formState.message}
                       onChange={(e) => setFormState({...formState, message: e.target.value})}

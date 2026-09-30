@@ -590,7 +590,7 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
                   <h4 className="font-semibold text-[#212121] mb-1">Analytics Cookies</h4>
                   <p className="text-sm text-[#757575] leading-relaxed">Help us improve our website by securely collecting and reporting information on its usage.</p>
                 </div>
-                <input type="checkbox" defaultChecked className="mt-1.5 w-4 h-4 accent-black cursor-pointer flex-shrink-0" />
+                <input id="input-cookie-analytics" name="cookieAnalytics" type="checkbox" defaultChecked className="mt-1.5 w-4 h-4 accent-black cursor-pointer flex-shrink-0" />
               </div>
               
               <div className="flex items-start justify-between border-t border-[#eeeeee] pt-6">
@@ -598,7 +598,7 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
                   <h4 className="font-semibold text-[#212121] mb-1">Marketing Cookies</h4>
                   <p className="text-sm text-[#757575] leading-relaxed">Used to track visitors across websites to display relevant and engaging advertisements.</p>
                 </div>
-                <input type="checkbox" defaultChecked className="mt-1.5 w-4 h-4 accent-black cursor-pointer flex-shrink-0" />
+                <input id="input-cookie-marketing" name="cookieMarketing" type="checkbox" defaultChecked className="mt-1.5 w-4 h-4 accent-black cursor-pointer flex-shrink-0" />
               </div>
             </div>
             <div className="p-6 border-t border-[#eeeeee] bg-[#fafafa] flex justify-end gap-3">

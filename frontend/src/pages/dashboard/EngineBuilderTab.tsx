@@ -54,11 +54,11 @@ export function EngineBuilderTab({
           <div className="space-y-4">
             <div>
               <label className="text-xs font-semibold mb-1.5 block" style={{ color: isDark ? "#e5e7eb" : "#374151" }}>Engine Name</label>
-              <input type="text" value={engineName} onChange={(event) => onEngineNameChange(event.target.value)} placeholder="e.g. NDPR Privacy Check" className="w-full rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-blue-500" style={{ backgroundColor: isDark ? "#0a0a0c" : "#ffffff", borderColor: isDark ? "rgba(255,255,255,0.1)" : "#e5e7eb", color: isDark ? "#ffffff" : "#000000" }} />
+              <input id="input-engine-name" name="engineName" type="text" value={engineName} onChange={(event) => onEngineNameChange(event.target.value)} placeholder="e.g. NDPR Privacy Check" className="w-full rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-blue-500" style={{ backgroundColor: isDark ? "#0a0a0c" : "#ffffff", borderColor: isDark ? "rgba(255,255,255,0.1)" : "#e5e7eb", color: isDark ? "#ffffff" : "#000000" }} />
             </div>
             <div>
               <label className="text-xs font-semibold mb-1.5 block" style={{ color: isDark ? "#e5e7eb" : "#374151" }}>Base Image / Template</label>
-              <select className="w-full rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-blue-500 appearance-none" style={{ backgroundColor: isDark ? "#0a0a0c" : "#ffffff", borderColor: isDark ? "rgba(255,255,255,0.1)" : "#e5e7eb", color: isDark ? "#ffffff" : "#000000" }}>
+              <select id="select-engine-template" name="engineTemplate" className="w-full rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-blue-500 appearance-none" style={{ backgroundColor: isDark ? "#0a0a0c" : "#ffffff", borderColor: isDark ? "rgba(255,255,255,0.1)" : "#e5e7eb", color: isDark ? "#ffffff" : "#000000" }}>
                 <option>Privacy Engine (Standard)</option>
                 <option>FHIR Validation (R4)</option>
                 <option>Blank Canvas</option>
@@ -66,7 +66,7 @@ export function EngineBuilderTab({
             </div>
             <div>
               <label className="text-xs font-semibold mb-1.5 block" style={{ color: isDark ? "#e5e7eb" : "#374151" }}>Target Repository</label>
-              <input type="text" value={selectedRepo} readOnly className="w-full rounded-xl px-3 py-2 text-sm cursor-not-allowed" style={{ backgroundColor: isDark ? "#0a0a0c" : "#f3f4f6", borderColor: isDark ? "rgba(255,255,255,0.05)" : "#e5e7eb", color: isDark ? "#9ca3af" : "#6b7280" }} />
+              <input id="input-engine-repo" name="targetRepository" type="text" value={selectedRepo} readOnly className="w-full rounded-xl px-3 py-2 text-sm cursor-not-allowed" style={{ backgroundColor: isDark ? "#0a0a0c" : "#f3f4f6", borderColor: isDark ? "rgba(255,255,255,0.05)" : "#e5e7eb", color: isDark ? "#9ca3af" : "#6b7280" }} />
             </div>
           </div>
           <h3 className="text-xs font-bold uppercase tracking-wider mb-4 mt-8" style={{ color: isDark ? "#e5e7eb" : "#6b7280" }}>Rule Modules</h3>

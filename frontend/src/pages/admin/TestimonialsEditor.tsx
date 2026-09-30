@@ -205,6 +205,8 @@ export function TestimonialsEditor({ onBack }: TestimonialsEditorProps) {
               <div>
                 <label className="block text-sm font-medium text-[#333] mb-2">Title</label>
                 <input
+                  id="input-testimonials-title"
+                  name="title"
                   type="text"
                   value={content.title || ''}
                   onChange={(e) => setContent(prev => ({ ...prev, title: e.target.value }))}
@@ -214,6 +216,8 @@ export function TestimonialsEditor({ onBack }: TestimonialsEditorProps) {
               <div>
                 <label className="block text-sm font-medium text-[#333] mb-2">Subtitle</label>
                 <textarea
+                  id="input-testimonials-subtitle"
+                  name="subtitle"
                   value={content.subtitle || ''}
                   onChange={(e) => setContent(prev => ({ ...prev, subtitle: e.target.value }))}
                   className="w-full px-4 py-2 border border-[#e0e0e0] rounded-lg focus:outline-none focus:ring-2 focus:ring-black"
@@ -251,6 +255,8 @@ export function TestimonialsEditor({ onBack }: TestimonialsEditorProps) {
                     <div>
                       <label className="block text-sm font-medium text-[#333] mb-2">Quote</label>
                       <textarea
+                        id={`input-t-quote-${index}`}
+                        name={`t-quote-${index}`}
                         value={testimonial.quote}
                         onChange={(e) => updateTestimonial(index, 'quote', e.target.value)}
                         className="w-full px-4 py-2 border border-[#e0e0e0] rounded-lg focus:outline-none focus:ring-2 focus:ring-black"
@@ -262,6 +268,8 @@ export function TestimonialsEditor({ onBack }: TestimonialsEditorProps) {
                       <div>
                         <label className="block text-sm font-medium text-[#333] mb-2">Author</label>
                         <input
+                          id={`input-t-author-${index}`}
+                          name={`t-author-${index}`}
                           type="text"
                           value={testimonial.author}
                           onChange={(e) => updateTestimonial(index, 'author', e.target.value)}
@@ -272,6 +280,8 @@ export function TestimonialsEditor({ onBack }: TestimonialsEditorProps) {
                       <div>
                         <label className="block text-sm font-medium text-[#333] mb-2">Role</label>
                         <input
+                          id={`input-t-role-${index}`}
+                          name={`t-role-${index}`}
                           type="text"
                           value={testimonial.role}
                           onChange={(e) => updateTestimonial(index, 'role', e.target.value)}
@@ -284,6 +294,8 @@ export function TestimonialsEditor({ onBack }: TestimonialsEditorProps) {
                       <div>
                         <label className="block text-sm font-medium text-[#333] mb-2">Company</label>
                         <input
+                          id={`input-t-company-${index}`}
+                          name={`t-company-${index}`}
                           type="text"
                           value={testimonial.company || ''}
                           onChange={(e) => updateTestimonial(index, 'company', e.target.value)}
@@ -294,6 +306,8 @@ export function TestimonialsEditor({ onBack }: TestimonialsEditorProps) {
                       <div>
                         <label className="block text-sm font-medium text-[#333] mb-2">Rating</label>
                         <select
+                          id={`select-t-rating-${index}`}
+                          name={`t-rating-${index}`}
                           value={testimonial.rating}
                           onChange={(e) => updateTestimonial(index, 'rating', parseInt(e.target.value))}
                           className="w-full px-4 py-2 border border-[#e0e0e0] rounded-lg focus:outline-none focus:ring-2 focus:ring-black"

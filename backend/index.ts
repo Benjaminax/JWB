@@ -1,3 +1,8 @@
+import dotenv from 'dotenv';
+import path from 'path';
+dotenv.config({ path: path.resolve(process.cwd(), 'backend/.env') });
+dotenv.config({ path: path.resolve(process.cwd(), '.env') });
+
 // ─── Sentry MUST be initialised before any other imports so that
 //     OpenTelemetry auto-instrumentation can patch express, http, etc.
 //     Using the v8+ API: expressIntegration + setupExpressErrorHandler.

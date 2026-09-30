@@ -387,6 +387,8 @@ export function LandingPageEditor({ onBack }: LandingPageEditorProps) {
                   </button>
                   <div className="space-y-3 pr-8">
                     <input
+                      id={`input-feature-title-${index}`}
+                      name={`feature-title-${index}`}
                       type="text"
                       value={feature.title}
                       onChange={(e) => updateFeature(index, 'title', e.target.value)}
@@ -394,6 +396,8 @@ export function LandingPageEditor({ onBack }: LandingPageEditorProps) {
                       placeholder="Feature title"
                     />
                     <textarea
+                      id={`input-feature-desc-${index}`}
+                      name={`feature-desc-${index}`}
                       value={feature.desc}
                       onChange={(e) => updateFeature(index, 'desc', e.target.value)}
                       className="w-full px-4 py-2 border border-[#e0e0e0] rounded-lg focus:outline-none focus:ring-2 focus:ring-black"
@@ -432,6 +436,8 @@ export function LandingPageEditor({ onBack }: LandingPageEditorProps) {
                   </button>
                   <div className="space-y-3 pr-8">
                     <textarea
+                      id={`input-testimonial-quote-${index}`}
+                      name={`testimonial-quote-${index}`}
                       value={testimonial.quote}
                       onChange={(e) => updateTestimonial(index, 'quote', e.target.value)}
                       className="w-full px-4 py-2 border border-[#e0e0e0] rounded-lg focus:outline-none focus:ring-2 focus:ring-black"
@@ -439,6 +445,8 @@ export function LandingPageEditor({ onBack }: LandingPageEditorProps) {
                       placeholder="Customer quote"
                     />
                     <input
+                      id={`input-testimonial-author-${index}`}
+                      name={`testimonial-author-${index}`}
                       type="text"
                       value={testimonial.author}
                       onChange={(e) => updateTestimonial(index, 'author', e.target.value)}
@@ -446,6 +454,8 @@ export function LandingPageEditor({ onBack }: LandingPageEditorProps) {
                       placeholder="Author name"
                     />
                     <input
+                      id={`input-testimonial-role-${index}`}
+                      name={`testimonial-role-${index}`}
                       type="text"
                       value={testimonial.role}
                       onChange={(e) => updateTestimonial(index, 'role', e.target.value)}
@@ -484,6 +494,8 @@ export function LandingPageEditor({ onBack }: LandingPageEditorProps) {
                   </button>
                   <div className="space-y-3 pr-8">
                     <input
+                      id={`input-faq-q-${index}`}
+                      name={`faq-q-${index}`}
                       type="text"
                       value={faq.q}
                       onChange={(e) => updateFAQ(index, 'q', e.target.value)}
@@ -491,6 +503,8 @@ export function LandingPageEditor({ onBack }: LandingPageEditorProps) {
                       placeholder="Question"
                     />
                     <textarea
+                      id={`input-faq-a-${index}`}
+                      name={`faq-a-${index}`}
                       value={faq.a}
                       onChange={(e) => updateFAQ(index, 'a', e.target.value)}
                       className="w-full px-4 py-2 border border-[#e0e0e0] rounded-lg focus:outline-none focus:ring-2 focus:ring-black"

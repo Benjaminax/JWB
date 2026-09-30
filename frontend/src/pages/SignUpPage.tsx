@@ -216,6 +216,8 @@ export function SignUpPage({ onNavigate, previousPage = "landing" }: SignUpPageP
               <div className="flex flex-col gap-1.5">
                 <label className="text-sm font-medium text-[color:var(--card-foreground)]">Email address</label>
                 <input
+                  id="input-signup-email"
+                  name="email"
                   type="email"
                   placeholder="developer@example.com"
                   value={email}
@@ -233,6 +235,8 @@ export function SignUpPage({ onNavigate, previousPage = "landing" }: SignUpPageP
                   )}
                 </label>
                 <input
+                  id="input-signup-name"
+                  name="name"
                   type="text"
                   placeholder="Jane Doe"
                   value={name}
@@ -246,6 +250,8 @@ export function SignUpPage({ onNavigate, previousPage = "landing" }: SignUpPageP
                 <label className="text-sm font-medium text-[color:var(--card-foreground)]">Password</label>
                 <div className="relative">
                   <input
+                    id="input-signup-password"
+                    name="password"
                     type={showPassword ? "text" : "password"}
                     placeholder="Min. 8 characters"
                     value={password}
@@ -281,6 +287,8 @@ export function SignUpPage({ onNavigate, previousPage = "landing" }: SignUpPageP
                 <label className="text-sm font-medium text-[color:var(--card-foreground)]">Confirm password</label>
                 <div className="relative">
                   <input
+                    id="input-signup-confirm-password"
+                    name="confirm-password"
                     type={showConfirm ? "text" : "password"}
                     placeholder="Re-enter your password"
                     value={confirmPassword}

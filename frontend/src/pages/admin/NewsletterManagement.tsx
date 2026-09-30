@@ -185,6 +185,8 @@ export function NewsletterManagement({ onBack }: NewsletterManagementProps) {
             <div>
               <label className="block text-sm font-medium text-[#333] mb-2">Subject *</label>
               <input
+                id="input-newsletter-subject"
+                name="subject"
                 type="text"
                 value={editingNewsletter.subject}
                 onChange={(e) => setEditingNewsletter({ ...editingNewsletter, subject: e.target.value })}
@@ -196,6 +198,8 @@ export function NewsletterManagement({ onBack }: NewsletterManagementProps) {
             <div>
               <label className="block text-sm font-medium text-[#333] mb-2">Content *</label>
               <textarea
+                id="input-newsletter-content"
+                name="content"
                 value={editingNewsletter.content}
                 onChange={(e) => setEditingNewsletter({ ...editingNewsletter, content: e.target.value })}
                 className="w-full px-4 py-2 border border-[#e0e0e0] rounded-lg focus:outline-none focus:ring-2 focus:ring-black"

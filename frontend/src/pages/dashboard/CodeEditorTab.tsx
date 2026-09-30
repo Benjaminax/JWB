@@ -229,6 +229,8 @@ export function CodeEditorTab(props: CodeEditorTabProps) {
                   <div className={`text-[10px] font-bold uppercase tracking-[0.28em] mb-3 ${isDark ? 'text-neutral-300' : 'text-gray-600'}`}>Language Runtime</div>
                   <div className="relative">
                     <select
+                      id="select-language-runtime"
+                      name="languageRuntime"
                       value={effectiveSelectedStack}
                       onChange={(e) => openLanguageEditor(e.target.value)}
                       className={`w-full text-sm font-semibold border rounded-xl px-4 py-2.5 appearance-none focus:outline-none cursor-pointer ${isDark ? 'bg-[#111111] text-white border-white/10 focus:border-white/30' : 'bg-white text-gray-900 border-gray-200 focus:border-gray-400'}`}
@@ -437,6 +439,8 @@ export function CodeEditorTab(props: CodeEditorTabProps) {
                           <div className={`hidden md:flex w-1/4 border-r p-4 flex-col ${isDark ? 'border-white/5 bg-[#070709]/50' : 'border-gray-200 bg-gray-100'}`}>
                             <label className={`text-[10px] font-bold uppercase tracking-wider mb-2 ${isDark ? 'text-neutral-400' : 'text-gray-600'}`}>Standard Input (stdin)</label>
                             <textarea
+                              id="input-stdin"
+                              name="stdin"
                               value={executionInput}
                               onChange={(event) => setExecutionInput(event.target.value)}
                               placeholder="Optional arguments..."

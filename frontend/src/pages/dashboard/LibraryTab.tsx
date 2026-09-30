@@ -44,6 +44,8 @@ export function LibraryTab({ isDark, search, category, onSearchChange, onCategor
           <div className="relative w-full md:w-64">
             <Search size={13} className={`absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none ${isDark ? 'text-neutral-500' : 'text-gray-500'}`} />
             <input
+              id="input-library-search"
+              name="librarySearch"
               type="text"
               placeholder="Search library..."
               value={search}

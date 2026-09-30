@@ -258,6 +258,8 @@ export function LoginPage({ onNavigate, previousPage = "landing" }: LoginPagePro
                       </p>
                       <div className="relative">
                         <input
+                          id="input-new-password"
+                          name="new-password"
                           type={showNewPassword ? "text" : "password"}
                           placeholder="New password (min 8 chars)"
                           value={newPassword}
@@ -356,6 +358,8 @@ export function LoginPage({ onNavigate, previousPage = "landing" }: LoginPagePro
 
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
+                  id="input-remember-me"
+                  name="remember-me"
                   type="checkbox"
                   checked={remember}
                   onChange={(e) => setRemember(e.target.checked)}

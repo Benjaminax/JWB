@@ -77,6 +77,8 @@ export function AdminLoginPage({ onNavigate }: AdminLoginPageProps) {
                 Email Address
               </label>
               <input
+                id="input-admin-email"
+                name="email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -92,6 +94,8 @@ export function AdminLoginPage({ onNavigate }: AdminLoginPageProps) {
               </label>
               <div className="relative">
                 <input
+                  id="input-admin-password"
+                  name="password"
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}

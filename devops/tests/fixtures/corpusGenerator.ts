@@ -1,4 +1,4 @@
-import type { WalkedFile } from '../../scanner/fileWalker.js';
+import type { WalkedFile } from '../../../backend/scanner/fileWalker.js';
 
 export interface BenchmarkRepo {
   id: string;

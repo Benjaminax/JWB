@@ -162,15 +162,15 @@ export function SettingsTab({
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-bold text-neutral-200 mb-1.5 uppercase tracking-wider">First Name</label>
-                      <input type="text" key={`fn-${user?.firstName || user?.name}`} defaultValue={user?.firstName || (user?.name ? user.name.split(/\s+/)[0] : "Benjamin")} className="w-full bg-[#111113] border border-white/10 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-white/30 transition-colors" />
+                      <input id="input-settings-firstname" name="firstName" type="text" key={`fn-${user?.firstName || user?.name}`} defaultValue={user?.firstName || (user?.name ? user.name.split(/\s+/)[0] : "Benjamin")} className="w-full bg-[#111113] border border-white/10 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-white/30 transition-colors" />
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-neutral-200 mb-1.5 uppercase tracking-wider">Last Name</label>
-                      <input type="text" key={`ln-${user?.lastName || user?.name}`} defaultValue={user?.lastName || (user?.name ? user.name.split(/\s+/).slice(1).join(" ") : "App")} className="w-full bg-[#111113] border border-white/10 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-white/30 transition-colors" />
+                      <input id="input-settings-lastname" name="lastName" type="text" key={`ln-${user?.lastName || user?.name}`} defaultValue={user?.lastName || (user?.name ? user.name.split(/\s+/).slice(1).join(" ") : "App")} className="w-full bg-[#111113] border border-white/10 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-white/30 transition-colors" />
                     </div>
                     <div className="col-span-2">
                       <label className="block text-xs font-bold text-neutral-200 mb-1.5 uppercase tracking-wider">Email Address</label>
-                      <input type="email" key={`email-${user?.email}`} defaultValue={user?.email || "benjamin@jwb-core.io"} className="w-full bg-[#111113] border border-white/10 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-white/30 transition-colors" />
+                      <input id="input-settings-email" name="email" type="email" key={`email-${user?.email}`} defaultValue={user?.email || "benjamin@jwb-core.io"} className="w-full bg-[#111113] border border-white/10 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-white/30 transition-colors" />
                     </div>
                   </div>
                 </div>

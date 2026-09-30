@@ -137,6 +137,8 @@ export function ResetPasswordPage({ onNavigate }: ResetPasswordPageProps) {
                   <label className="text-sm font-medium text-[color:var(--card-foreground)]">New Password</label>
                   <div className="relative">
                     <input
+                      id="input-reset-password"
+                      name="password"
                       type={showPassword ? "text" : "password"}
                       placeholder="Must be at least 8 characters"
                       value={password}
@@ -158,6 +160,8 @@ export function ResetPasswordPage({ onNavigate }: ResetPasswordPageProps) {
                   <label className="text-sm font-medium text-[color:var(--card-foreground)]">Confirm Password</label>
                   <div className="relative">
                     <input
+                      id="input-reset-confirm-password"
+                      name="confirm-password"
                       type={showConfirm ? "text" : "password"}
                       placeholder="Re-enter your password"
                       value={confirmPassword}

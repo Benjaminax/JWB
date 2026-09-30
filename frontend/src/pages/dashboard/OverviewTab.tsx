@@ -207,6 +207,8 @@ export function OverviewTab(props: OverviewTabProps) {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <input
+              id="input-overview-artifact"
+              name="artifactUpload"
               ref={artifactInputRef}
               type="file"
               accept=".apk,.ipa,application/octet-stream"

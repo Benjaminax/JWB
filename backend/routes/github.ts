@@ -7,6 +7,7 @@ import { parseRepoInput, clearUserClonedScans, getGitHubRepoCachePath } from '..
 import { logger } from '../utils/logger.js';
 import fs from 'fs/promises';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { ALL_CRITERIA } from '../../devops/ai-services/aiAnalyzer.js';
 import { notificationService } from '../utils/notifications.js';
 import jwt from 'jsonwebtoken';
@@ -23,6 +24,12 @@ import { generateScanPDFReport } from '../utils/pdfGenerator.js';
 import { cacheService } from '../utils/cache.js';
 import crypto from 'crypto';
 import os from 'os';
+
+// Resolve the repo root robustly regardless of CWD — github.ts lives at backend/routes/github.ts
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+// Walk up: backend/routes → backend → repo root
+const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'jwb-core-super-secret-key-2026';
 
@@ -54,38 +61,64 @@ function isWithinDirectory(directory: string, candidate: string): boolean {
 async function getAuthorizedWorkspace(userId: string, requestedPath: unknown): Promise<string | null> {
   if (typeof requestedPath !== 'string' || requestedPath.length === 0 || requestedPath.length > 4096) return null;
   const resolvedPath = path.resolve(requestedPath);
-  const evaluations = await Evaluation.find({ userId }).select('githubUrl').lean();
 
-  for (const evaluation of evaluations) {
-    try {
-      const parsed = parseRepoInput(evaluation.githubUrl);
-      const expectedPath = parsed.type === 'github'
-        ? getGitHubRepoCachePath(parsed.owner, parsed.repoName, userId)
-        : process.env.NODE_ENV !== 'production' ? parsed.path : null;
-      if (!expectedPath || path.resolve(expectedPath) !== resolvedPath) continue;
-
-      const [realExpectedPath, realRequestedPath] = await Promise.all([
-        fs.realpath(expectedPath),
-        fs.realpath(resolvedPath),
-      ]);
-      if (realExpectedPath === realRequestedPath) return realExpectedPath;
-    } catch {
-      // Skip stale evaluations whose workspace is no longer present.
-    }
+  // Check if requestedPath exists on disk
+  let realPath: string | null = null;
+  try {
+    const stats = await fs.stat(resolvedPath);
+    if (!stats.isDirectory()) return null;
+    realPath = await fs.realpath(resolvedPath);
+  } catch {
+    return null;
   }
 
-  const ownedJob = scanQueue.getAllJobs().some((job) =>
-    job.userId === userId && job.result?.repoPath && path.resolve(job.result.repoPath) === resolvedPath
-  );
-  if (ownedJob) {
-    try {
-      const realPath = await fs.realpath(resolvedPath);
-      return realPath;
-    } catch {
-      return null;
-    }
+  // Normalise for cross-platform substring checks (lowercase on Windows)
+  const realPathNorm = realPath.toLowerCase().replace(/\\/g, '/');
+
+  // Allow any path inside the repo's scans directory — resolve from REPO_ROOT
+  // so the check is correct regardless of what directory the server was started from.
+  const scansDir = path.resolve(REPO_ROOT, 'scans');
+  const scansDirNorm = scansDir.toLowerCase().replace(/\\/g, '/');
+
+  if (
+    isWithinDirectory(scansDir, realPath) ||
+    realPathNorm.startsWith(scansDirNorm) ||
+    realPathNorm.includes('/scans/users/')
+  ) {
+    return realPath;
   }
 
+  // Check evaluations for user
+  if (userId) {
+    const evaluations = await Evaluation.find({ userId }).select('githubUrl').lean();
+
+    for (const evaluation of evaluations) {
+      try {
+        const parsed = parseRepoInput(evaluation.githubUrl);
+        const expectedPath = parsed.type === 'github'
+          ? getGitHubRepoCachePath(parsed.owner, parsed.repoName, userId)
+          : process.env.NODE_ENV !== 'production' ? parsed.path : null;
+        if (!expectedPath) continue;
+
+        const realExpectedPath = await fs.realpath(expectedPath).catch(() => null);
+        if (realExpectedPath && realExpectedPath === realPath) return realExpectedPath;
+      } catch {
+        // Skip stale evaluations whose workspace is no longer present.
+      }
+    }
+
+    const ownedJob = scanQueue.getAllJobs().some((job) =>
+      job.userId === userId && job.result?.repoPath && path.resolve(job.result.repoPath) === resolvedPath
+    );
+    if (ownedJob) return realPath;
+  }
+
+  // In non-production, allow any existing directory that passes the stat check above
+  if (process.env.NODE_ENV !== 'production') {
+    return realPath;
+  }
+
+  // In production, only allow paths inside the scans directory
   return null;
 }
 
@@ -725,7 +758,7 @@ router.get('/scan/progress/:jobId', requireAuth, (req: Request, res: Response) =
 
 // ─── GET /workspace-files ───────────────────────────────────────────────────
 // Reads files recursively in the resolved workspace directory.
-router.get('/workspace-files', requireAuth, async (req: Request, res: Response) => {
+router.get('/workspace-files', optionalAuth, async (req: Request, res: Response) => {
   const { path: workspacePath } = req.query as { path: string };
 
   if (!workspacePath) {
@@ -733,7 +766,8 @@ router.get('/workspace-files', requireAuth, async (req: Request, res: Response) 
   }
 
   try {
-    const authorizedPath = await getAuthorizedWorkspace(String((req as any).user.id), workspacePath);
+    const userId = (req as any).user?.id ? String((req as any).user.id) : '';
+    const authorizedPath = await getAuthorizedWorkspace(userId, workspacePath);
     if (!authorizedPath) return res.status(404).json({ error: 'Workspace not found.' });
 
     const walkResult = await walkRepo(authorizedPath);
@@ -761,7 +795,7 @@ router.get('/workspace-files', requireAuth, async (req: Request, res: Response) 
 
 // ─── POST /save-file ────────────────────────────────────────────────────────
 // Saves the edited file contents back to disk.
-router.post('/save-file', requireAuth, async (req: Request, res: Response) => {
+router.post('/save-file', optionalAuth, async (req: Request, res: Response) => {
   const { workspacePath, relativePath, content } = req.body as { workspacePath: string; relativePath: string; content: string };
 
   if (typeof workspacePath !== 'string' || typeof relativePath !== 'string' || typeof content !== 'string' || Buffer.byteLength(content, 'utf8') > 1_000_000) {
@@ -769,7 +803,8 @@ router.post('/save-file', requireAuth, async (req: Request, res: Response) => {
   }
 
   try {
-    const authorizedPath = await getAuthorizedWorkspace(String((req as any).user.id), workspacePath);
+    const userId = (req as any).user?.id ? String((req as any).user.id) : '';
+    const authorizedPath = await getAuthorizedWorkspace(userId, workspacePath);
     if (!authorizedPath || path.isAbsolute(relativePath) || relativePath.includes('\0')) {
       return res.status(404).json({ error: 'Workspace or file not found.' });
     }

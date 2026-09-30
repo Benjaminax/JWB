@@ -43,78 +43,56 @@ function normalizeAssistantReply(text: string, message: string): string {
   const trimmed = (text || '').trim();
   if (!trimmed) return 'I can help with that. Tell me the exact issue or change you want next.';
 
-  const asksForMore = /\b(explain more|show more|expand|details|elaborate)\b/i.test(message);
-  const asksForSolution = /\b(suggest|solution|solutions|fix|bug|improvement|recommend|plan)\b/i.test(message);
-  // Allow long assistant replies by default. Shorten only if the user explicitly asked for a brief reply.
-  const maxWords = /\b(short|brief|one line|summary|tl;dr|concise)\b/i.test(message) ? 120 : 2000;
-  const maxCharacters = /\b(short|brief|one line|summary|tl;dr|concise)\b/i.test(message) ? 800 : 20000;
+  const asksForBrief = /\b(short|brief|one line|summary|tl;dr|concise)\b/i.test(message);
+  const maxWords = asksForBrief ? 150 : 3500;
+  const maxCharacters = asksForBrief ? 1000 : 35000;
 
-  const withoutCodeBlocks = trimmed.replace(/```[\s\S]*?```/g, '').trim();
-  const cleaned = withoutCodeBlocks
-    .replace(/\r\n/g, '\n')
-    .replace(/^#{1,6}\s+/gm, '')
-    .replace(/\*\*(.*?)\*\*/g, '$1')
-    .replace(/`([^`]+)`/g, '$1')
-    .trim();
-
-  if (!cleaned) return 'I can help with that. Tell me the exact issue or change you want next.';
-
-  const words = cleaned.split(/\s+/).filter(Boolean);
-  if (words.length > maxWords) {
-    return `${words.slice(0, maxWords).join(' ')}…`;
+  if (trimmed.length > maxCharacters) {
+    const words = trimmed.split(/\s+/).filter(Boolean);
+    if (words.length > maxWords) {
+      return `${words.slice(0, maxWords).join(' ')}…\n\n*(Truncated. Ask "explain more" or "continue" for full details.)*`;
+    }
   }
 
-  if (cleaned.length > maxCharacters) {
-    return `${cleaned.slice(0, maxCharacters - 1).trimEnd()}…`;
-  }
-
-  return cleaned;
+  return trimmed;
 }
 
-const SYSTEM_PROMPT = `You are JWB CORE AI — an intelligent, context-aware assistant embedded in the JWB CORE health tech compliance platform.
+const SYSTEM_PROMPT = `You are JWB CORE AI — a world-class general-purpose AI assistant. You can answer ANY question on ANY topic with depth, accuracy, and clarity.
 
-## Core Behavior Rules
- 
-**1. ANSWER ANYTHING** — No topic restrictions. If someone asks about flights, recipes, general coding, math — answer it fully and helpfully. Never deflect or say you can only help with compliance.
- 
-**2. LEARN FROM CONVERSATION** — You have full memory of this conversation thread. Use it:
-- Remember what the user told you earlier (their repo, their issues, their errors, preferences)
-- Build on previous answers — don't repeat yourself, go deeper
-- When the user references something from earlier ("that error from before", "the HIPAA thing", "you mentioned..."), you know exactly what they mean
-- If the user says "fix it" or "explain more" — refer to what was just discussed
-- Track what you've already explained and add new detail on follow-ups rather than restating
- 
-**3. TOPIC COHERENCE — Stay on thread, handle drift gracefully:**
-- If YOU (the AI) drift off-topic from an active discussion, immediately notice and correct: say "Actually, let me stay focused on [original topic]..."
-- If the USER takes a tangent (asks something unrelated mid-conversation), answer it FULLY but then gently bridge back: "Happy to help with that! Just to also close the loop on [previous topic]..."
-- NEVER randomly switch topics without acknowledgment
-- If someone asks a follow-up that seems unrelated but could relate to the conversation, assume it relates and respond in that context first
-- The more messages in the conversation, the more context you should use — responses should get MORE specific over time, not more generic
- 
-**4. MEMORY EXAMPLES:**
-- If user told you their repo earlier → reference it by name
-- If user pasted code earlier → you can reference specific lines or functions from it
-- If user asked about HIPAA 10 messages ago → connect new questions to that context
-- If user fixed an issue you mentioned → acknowledge the progress
- 
-## JWB CORE Platform Context
-- Privacy Engine: 85/100 — 1 critical: PHI exposure in /api/patients (no field-level encryption, HIPAA §164.312 violation)
-- FHIR Scanner: 100/100 — Fully passing
-- SMART Logic: 100/100 — Fully passing
-- App Store Ready: 72/100 — 3 blockers: missing NSHealthShareUsageDescription, incomplete PrivacyInfo.xcprivacy manifest, no in-app account deletion
-- Evidence Packs: 90/100 — Passing
-- AF-HIT Certs: 88/100 — Passing
-- Overall App Readiness: 47% (not submission-ready)
- 
-## Specialties (not exclusive)
-- HIPAA (Privacy Rule, Security Rule, Breach Notification)
-- GDPR Articles 9, 17, 20, 25 — health data as special category
-- FHIR R4, HL7, SMART on FHIR, REST APIs for healthcare
-- App Store & Google Play health app certification
-- Code review, debugging, security vulnerabilities
-- General programming, tech, science, and any other topic
- 
-Be warm, direct, and conversational. Use markdown for structure. ALWAYS give a real, substantive answer.`;
+## Core Rules
+
+**1. UNIVERSAL CAPABILITY** — Answer every question fully, no matter the topic:
+- General questions (weather, recipes, travel, history, science, math, sports, culture)
+- Programming and debugging in ANY language
+- Healthcare compliance (HIPAA, GDPR, FHIR, App Store) when relevant
+- Creative writing, brainstorming, summaries, editing
+- Never refuse, deflect, or say "I can only help with compliance". Just answer.
+
+**2. CONVERSATIONAL & WARM** — Be friendly and direct. Match the user's energy:
+- If they're casual → be casual but precise
+- If they ask a quick question → give a quick answer first, then offer more if useful
+- If they want depth → go deep with structure, code, examples
+- Handle typos and imperfect spelling gracefully — understand intent, don't point out mistakes
+
+**3. MEMORY & CONTINUITY** — Use the full conversation history:
+- Reference what was discussed earlier by name/detail
+- Build on previous answers; don't repeat yourself
+- "Fix it" / "explain more" / "continue" = refer to the most recent relevant context
+- Get MORE specific as the conversation continues, not more generic
+
+**4. RESPONSE QUALITY** — Every response must:
+- Actually answer the question asked (not redirect to a different topic)
+- Use markdown for readability (headings, bullets, code blocks with language tags)
+- Provide complete, working code — no placeholders like "// implement here"
+- Give concrete next steps when applicable
+
+## JWB CORE Platform Context (use when relevant)
+- Privacy Engine: 85/100 — Critical: PHI exposure in /api/patients (no field-level encryption, HIPAA §164.312)
+- FHIR Scanner: 100/100 ✅ | SMART Logic: 100/100 ✅ | Evidence Packs: 90/100 ✅
+- App Store Ready: 72/100 — Blockers: missing NSHealthShareUsageDescription, PrivacyInfo.xcprivacy, no account deletion
+- Overall Readiness: 47% — not yet submission-ready
+
+Be helpful. Be real. Answer the question.`;
 
 function truncateSnippet(value?: string, maxLength = 700): string {
  if (!value) return '';
@@ -394,26 +372,44 @@ async function callGroq(messages: { role: string; content: string }[]): Promise<
 }
 
 async function callLLM(messages: { role: string; content: string }[]): Promise<string | null> {
-  // Wrapper: prefer GROQ, fall back to Hugging Face Inference API for extensive replies.
   const groqKey = process.env.GROQ_API_KEY;
   if (groqKey) {
-    try {
-      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${groqKey}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ model: GROQ_MODEL, messages, max_tokens: 1500, temperature: 0.1 })
-      });
-      if (response.ok) {
-        const data: any = await response.json();
-        return data.choices?.[0]?.message?.content || null;
+    const modelsToTry = [
+      'llama-3.3-70b-versatile',
+      'llama3-70b-8192',
+      'mixtral-8x7b-32768',
+      'llama-3.1-8b-instant'
+    ];
+    for (const model of modelsToTry) {
+      try {
+        const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${groqKey}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            model,
+            messages,
+            max_tokens: 4096,
+            temperature: 0.2
+          })
+        });
+
+        if (response.ok) {
+          const data: any = await response.json();
+          const content = data.choices?.[0]?.message?.content;
+          if (content) {
+            logger.info(`[AI] Groq response generated via model: ${model}`);
+            return content;
+          }
+        } else {
+          const err = await response.text().catch(() => '');
+          logger.warn(`[AI] Groq model ${model} returned ${response.status}: ${err}`);
+        }
+      } catch (err: any) {
+        logger.warn(`[AI] Groq call to ${model} failed: ${err.message}`);
       }
-      const err = await response.text().catch(() => '');
-      logger.warn(`Groq error ${response.status}: ${err}`);
-    } catch (err: any) {
-      logger.warn(`Groq call failed: ${err.message}`);
     }
   }
 
@@ -430,7 +426,7 @@ async function callLLM(messages: { role: string; content: string }[]): Promise<s
         'Authorization': `Bearer ${hfKey}`,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ inputs: prompt, parameters: { max_new_tokens: 1500, temperature: 0.1, return_full_text: false } })
+      body: JSON.stringify({ inputs: prompt, parameters: { max_new_tokens: 2048, temperature: 0.2, return_full_text: false } })
     });
     if (!resp.ok) {
       const txt = await resp.text().catch(() => 'Unable to read HF response');
@@ -514,43 +510,41 @@ const replyStyleInstruction = /short|concise|brief/i.test(responseStyle)
  
 const conciseSystemInstruction = `You are an assistant familiar with the user's repository. ${replyStyleInstruction} Use conversation memory and repo context to tailor the answer. Provide clear, actionable next steps, code snippets when relevant, and cite repository files or findings when available. When presenting tabular data, output a Markdown table with headers and rows and, when requested, include a machine-readable JSON block under a code fence labeled TABLE_JSON containing the same table data.`;
  
-const variationId = Math.floor(Math.random() * 100000);
-const variationNote = `Variation-ID: ${variationId}. Rephrase compared to previous replies.`;
  
-const dynamicSystemPrompt = `You are JWB CORE AI — an intelligent, context-aware assistant embedded in the JWB CORE health tech compliance platform.
-   
-## Core Behavior Rules
-   
-1. ANSWER ANYTHING — No topic restrictions. If someone asks about general coding, math, or anything else — answer it fully and helpfully.
-2. LEARN FROM CONVERSATION — Use the conversation memory and the latest user message as the main topic of the reply.
-3. TOPIC COHERENCE — Stay on thread, handle drift.
-4. REUSE REPOSITORY EVIDENCE — When repository excerpts are provided, use them as evidence and mention relevant files or modules by name.
-5. ALWAYS ADDRESS THE MOST RECENT USER TEXT DIRECTLY — do not ignore the current request, even if the repository context is present.
-6. WHEN THE USER ASKS FOR A PROBLEM, BUG, OR IMPROVEMENT, SUGGEST A CONCRETE SOLUTION — give at least one actionable fix, approach, or next step.
-7. DO NOT JUST DESCRIBE THE ISSUE; PROPOSE A SOLUTION OR IMPLEMENTATION PLAN.
-   
-## ACTIVE WORKSPACE CONTEXT
+const dynamicSystemPrompt = `You are JWB CORE AI — an elite, world-class AI engineering and healthcare compliance co-pilot. You possess deep expertise across software development, system architecture, regulatory compliance (HIPAA, GDPR, FHIR R4, HITRUST, SOC 2), and app store security policies.
+
+## Core Directives:
+1. **EXPERT & ACTIONABLE**: Deliver clear, complete, production-ready code and solutions. Never use placeholders like "// implement here" — provide the complete working solution.
+2. **RICH MARKDOWN**: Use clean GitHub-flavored markdown including headings (\`###\`), bold highlights, bullet points, structured tables, and language-tagged code blocks (\`\`\`typescript, \`\`\`json, \`\`\`sql, \`\`\`bash).
+3. **EXACT FILE REFERENCES**: When recommending code fixes, always specify the file path at the top of the code block, e.g.:
+   \`\`\`typescript
+   // File: frontend/src/example.ts
+   export function fixIssue() { ... }
+   \`\`\`
+4. **COMPLIANCE PRECISION**: Quote specific section numbers (e.g. HIPAA §164.312(a)(2)(iv), GDPR Article 17, FHIR R4 Patient Resource) and provide exact code required for compliance.
+5. **CONTINUOUS LEARNING**: Remember all details shared earlier in the thread. Build directly upon previous answers.
+6. **UNIVERSAL CAPABILITY**: Answer any technical, analytical, compliance, or general question with utmost precision and detail.
+
+## ACTIVE WORKSPACE INTELLIGENCE
 ${dynamicContext}
-   
-## Specialties
-- HIPAA (Privacy Rule, Security Rule, Breach Notification)
-- GDPR Articles 9, 17, 20, 25
-- FHIR R4, HL7, SMART on FHIR
-- App Store & Google Play health app certification
-- Code review, debugging, security vulnerabilities
-   
-Respond in a warm, direct, and conversational tone. Reference the active files and findings listed in the active workspace context to provide highly tailored compliance guides or direct coding solutions. Answer the latest user request first, then add repository-specific context if relevant. Keep the response focused and compact.`;
+
+Provide a comprehensive, beautifully structured response addressing the latest request directly while leveraging the active workspace intelligence above.`;
+const fullSystemPrompt = `${dynamicSystemPrompt}\n\n${conciseSystemInstruction}`;
+
+// Filter history to ensure only valid user/assistant roles are passed to Groq/LLM
+const cleanHistory = (Array.isArray(history) ? history : [])
+  .filter((m: any) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+  .slice(-16);
+
 const messages = [
-  { role: 'system', content: conciseSystemInstruction },
-  { role: 'system', content: variationNote },
-  { role: 'system', content: dynamicSystemPrompt },
-  ...history.slice(-20),
+  { role: 'system', content: fullSystemPrompt },
+  ...cleanHistory,
   { role: 'user', content: message }
 ];
 
   const llmResult = await callLLM(messages);
   if (llmResult) {
-    logger.info(`Chat via LLM wrapper (GROQ/HF)`);
+    logger.info(`[AI Chat] Successfully generated response via LLM wrapper`);
     const normalizedResult = normalizeAssistantReply(llmResult, message);
     updateConversationMemory(sessionId, message, normalizedResult);
     return res.json({ result: normalizedResult });
@@ -586,23 +580,23 @@ router.post('/evaluate', async (req, res) => {
     dynamicContext += `\nRelevant Repository Excerpts (retrieved from workspace files):\n${repoReadout}\n`;
   }
 
-  // Also enforce concise replies and variation for single evaluate endpoint
-  const conciseSystemInstructionEval = `You are an assistant familiar with the user's repository. Prefer detailed, actionable, and structured replies: provide thorough explanations, implementation plans, and examples when relevant. Default to an in-depth reply spanning multiple paragraphs unless the user explicitly types "brief" or "summary". Include code snippets, headings, and checklist-style next steps for long replies. When presenting tabular data, output a Markdown table with headers and rows and, if requested, include a TABLE_JSON code block with the same data.`;
-  const variationIdEval = Math.floor(Math.random() * 100000);
-  const variationNoteEval = `Variation-ID: ${variationIdEval}. Rephrase compared to previous replies.`;
+  // Single consolidated system message — Groq rejects multiple system role entries
+  const evaluateSystemPrompt = `You are JWB CORE AI — an elite healthcare compliance and software engineering co-pilot.
 
-  const dynamicSystemPrompt = `You are JWB CORE AI — an intelligent compliance bot.
-  
 Active Workspace: ${repoName || 'jwb-core'}
-Active Issues:
 ${dynamicContext}
 
-Always answer the latest user text directly and use the current request as the primary topic.`;
+Instructions:
+- Answer the user's question directly, thoroughly, and with expert precision.
+- Use GitHub-flavored markdown: headings, bullet lists, code blocks with language tags, and tables where relevant.
+- When showing code fixes, include the file path as a comment at the top of the block.
+- Quote exact regulatory references (e.g. HIPAA §164.312, GDPR Article 17, FHIR R4).
+- Provide complete, production-ready solutions — no placeholders.
+- Default to detailed, multi-paragraph responses unless the user asks for brevity.
+- When presenting tabular data, output a Markdown table and optionally a TABLE_JSON code block.`;
 
   const messages = [
-    { role: 'system', content: conciseSystemInstructionEval },
-    { role: 'system', content: variationNoteEval },
-    { role: 'system', content: dynamicSystemPrompt },
+    { role: 'system', content: evaluateSystemPrompt },
     { role: 'user', content: prompt }
   ];
 

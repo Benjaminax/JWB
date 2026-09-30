@@ -1093,14 +1093,21 @@ export function useDashboardController(onNavigate: (page: string) => void) {
           setEditorCode("");
         }
         return files;
-      } catch (err) {
-        console.error("Failed to fetch workspace files:", err);
+      } catch (err: any) {
+        console.warn("Workspace files unavailable or expired:", err?.message || err);
+        const errMsg = String(err?.message || err || '').toLowerCase();
+        if (errMsg.includes('not found') || errMsg.includes('workspace')) {
+          setWorkspacePath(null);
+        }
+        setWorkspaceFiles([]);
+        setSelectedFilePath(null);
+        setEditorCode("");
         return [] as Array<{ path: string; language: string; content: string; issues: Array<{ line: number; message: string; severity: "error" | "warning" }> }>;
       }
     };
 
   const saveActiveFile = async (contentOverride?: string, showSuccessToast = false) => {
-      if (!workspacePath || !selectedFilePath) {
+      if (!workspacePath || !selectedFilePath || workspaceFiles.length === 0) {
         return;
       }
   
@@ -1118,13 +1125,13 @@ export function useDashboardController(onNavigate: (page: string) => void) {
         if (data.success) {
           setWorkspaceFiles(prev => prev.map(f => f.path === selectedFilePath ? { ...f, content: contentToSave } : f));
           if (showSuccessToast) {
-            showToast("âœ“ File saved successfully!");
+            showToast("✓ File saved successfully!");
           }
         } else {
-          console.error(`Failed to save: ${data.error || 'Server error'}`);
+          console.warn(`Failed to save: ${data.error || 'Server error'}`);
         }
-      } catch (err) {
-        console.error("Could not connect to backend to save file.", err);
+      } catch (err: any) {
+        console.warn("Could not save file to backend workspace:", err?.message || err);
       }
     };
 

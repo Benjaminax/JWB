@@ -1,0 +1,83 @@
+# Local / single-host stack:  cp backend/.env.example backend/.env  (set the 3 secrets), then:
+#   docker compose up --build
+# Frontend: http://localhost:8080   API: http://localhost:3001   Readiness: /ready
+name: jwb
+
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"] # cache only, nothing to persist
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  backend:
+    build:
+      context: .
+      target: backend
+    restart: unless-stopped
+    env_file: ./backend/.env
+    environment:
+      # Service names replace localhost inside the compose network.
+      MONGODB_URI: mongodb://mongo:27017/jwb-core
+      REDIS_URL: redis://redis:6379
+      NODE_ENV: ${NODE_ENV:-production}
+      HOME: /tmp # root filesystem is read-only; git and tooling need a writable HOME
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8080}
+    ports:
+      - "3001:3001"
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - backups:/app/backups
+    stop_grace_period: 40s # > SHUTDOWN_TIMEOUT_MS (25s) so in-flight scans can finish
+    read_only: true
+    tmpfs:
+      # uid/gid 1000 = the unprivileged "node" user in the image
+      - /tmp
+      - /app/scans:uid=1000,gid=1000,mode=0755
+      - /app/logs:uid=1000,gid=1000,mode=0755
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+          cpus: "2.0"
+
+  frontend:
+    build:
+      context: .
+      target: frontend
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:3001}
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    depends_on:
+      - backend
+
+volumes:
+  mongo-data:
+  backups:

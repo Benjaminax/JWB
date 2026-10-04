@@ -1,3 +1,4 @@
+import { askAiStream, AiClientError } from '../../lib/aiClient';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Send, Trash2, User, Loader2, Copy, Check, ImagePlus, MonitorUp, X } from 'lucide-react';
 import typingIcon from '../../assets/TYPING.webp';
@@ -677,13 +678,10 @@ export const AiChatPanel = function AiChatPanel({
       history.unshift({ role: 'user', content: `[Context]: ${initialContext}` });
     }
 
+    let streamedLive = false;
+    let liveText = '';
     try {
       let aiText = '';
-      const candidateEndpoints = [
-        '/api/ai/chat',
-        'http://localhost:3001/api/ai/chat',
-        'http://127.0.0.1:3001/api/ai/chat'
-      ];
 
       const makeRepoSummary = (files: typeof workspaceFiles) => {
         try {
@@ -737,82 +735,19 @@ export const AiChatPanel = function AiChatPanel({
         }))
       };
 
-      // Try candidates sequentially until one returns valid result
-      for (const endpoint of candidateEndpoints) {
-        try {
-          const res = await fetch(endpoint, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-          });
-
-          if (res.ok) {
-            const data = await res.json();
-            if (data?.result) {
-              aiText = data.result;
-              break;
-            }
+      // Stream the reply from the backend. Text appears as it is generated.
+      aiText = await askAiStream(payload, {
+        onText: (soFar) => {
+          liveText = soFar;
+          if (!streamedLive) {
+            streamedLive = true;
+            setIsLoading(false);
+            setMessages(prev => [...prev, { role: 'assistant', content: '', timestamp: new Date().toISOString() }]);
+            setIsTyping(true);
           }
-        } catch {
-          // try next candidate
-        }
-      }
-
-      // Universal client-side fallback — handles ANY question when backend is unreachable
-      if (!aiText) {
-        const lower = text.toLowerCase().trim();
-        const words = lower.split(/\s+/);
-
-        // Greetings
-        if (/^(hi+|hello|hey|greetings|howdy|sup|hiya|yo|what'?s up)\b/.test(lower)) {
-          aiText = `Hey! 👋 I'm **JWB CORE AI** — a general-purpose AI assistant.\n\nI can help with:\n- 💻 Code, bugs, architecture, debugging\n- 🏥 HIPAA, GDPR, FHIR R4, App Store compliance\n- 🧪 Science, math, history, general knowledge\n- ✍️ Writing, brainstorming, summaries\n- 🔧 Anything else you need\n\nWhat would you like to work on?`;
-
-        // Math / calculations
-        } else if (/\d+\s*[+\-*/^%]\s*\d+/.test(lower) || words.some(w => ['calculate','compute','solve','math','equation','formula','integral','derivative','algebra','geometry','calculus'].includes(w))) {
-          const expr = text.replace(/[^0-9+\-*/().^% ]/g, '').trim();
-          let mathResult = '';
-          try {
-            // Safe eval of simple arithmetic
-            if (expr && /^[0-9+\-*/(). %]+$/.test(expr)) {
-              // eslint-disable-next-line no-new-func
-              const result = Function(`'use strict'; return (${expr})`)();
-              if (typeof result === 'number' && isFinite(result)) mathResult = `\n\n**Result:** \`${expr} = ${result}\``;
-            }
-          } catch { /* ignore */ }
-          aiText = `I can help with math and calculations!${mathResult}\n\n${mathResult ? 'If you need more complex work (calculus, linear algebra, statistics), describe the problem and I\'ll walk through it step by step.' : 'Share the expression or problem and I\'ll solve it for you.'}`;
-
-        // Coding questions (general)
-        } else if (words.some(w => ['code','function','class','array','loop','variable','string','algorithm','sort','search','recursion','async','promise','typescript','javascript','python','java','react','node','sql','css','html','api','rest','graphql'].includes(w)) || lower.includes('how do i') || lower.includes('write a')) {
-          aiText = `### 💻 Code Help\n\nI can write, debug, explain, and optimize code in any language — TypeScript, JavaScript, Python, Java, Go, SQL, and more.\n\nShare the specific code, error message, or description of what you\'re trying to build and I\'ll give you a complete, working solution.\n\n${repoName ? `I also have context on your **${repoName}** workspace if the question relates to it.` : ''}`;
-
-        // Science / facts
-        } else if (words.some(w => ['science','physics','chemistry','biology','history','geography','economics','psychology','philosophy','space','planet','earth','human','animal','evolution','quantum','relativity','dna','atom','cell'].includes(w))) {
-          aiText = `I can answer science, history, and general knowledge questions!\n\nAsk me anything — I'll give you a clear, accurate explanation. The backend AI (Groq) is temporarily unavailable, but I can help with fundamentals. What specifically would you like to know?`;
-
-        // Writing / creative
-        } else if (words.some(w => ['write','essay','poem','story','email','letter','summarize','summary','explain','describe','draft','template','format'].includes(w))) {
-          aiText = `### ✍️ Writing Assistance\n\nI can help you:\n- Draft emails, reports, or documentation\n- Summarize long content\n- Write creative content (stories, poems)\n- Format and improve existing text\n\nShare what you need written or improved and I'll produce it immediately.`;
-
-        // Recipes / cooking
-        } else if (words.some(w => ['recipe','cook','food','ingredient','meal','breakfast','lunch','dinner','bake','grill','boil','fry','diet','nutrition','calorie'].includes(w))) {
-          aiText = `### 🍳 Cooking Help\n\nI can suggest recipes, cooking techniques, substitutions, and nutritional info!\n\nTell me:\n- What ingredients do you have?
-- What type of meal are you making?
-- Any dietary restrictions?\n\nI'll give you a full recipe with steps.`;
-
-        // Travel / places
-        } else if (words.some(w => ['travel','visit','country','city','hotel','flight','trip','vacation','tourist','destination','passport','visa','currency'].includes(w))) {
-          aiText = `### ✈️ Travel Info\n\nI can help with travel planning, destinations, cultural tips, and logistics!\n\nWhat would you like to know? I can cover:\n- Top things to do in a destination\n- Visa and entry requirements\n- Local customs and currency\n- Packing and itinerary tips`;
-
-        // Compliance (HIPAA/GDPR/FHIR)
-        } else if (lower.includes('hipaa') || lower.includes('phi') || lower.includes('gdpr') || lower.includes('fhir') || lower.includes('compliance') || lower.includes('privacy')) {
-          aiText = `### 🔒 Healthcare Compliance\n\n**HIPAA Quick Reference:**\n- **Privacy Rule**: Minimum necessary PHI use, patient access rights, written authorizations\n- **Security Rule**: AES-256 encryption at rest, TLS 1.2+ in transit, role-based access, audit logs\n- **Breach Notification**: 60-day HHS notification window\n\n**GDPR (health data):**\n- Article 9: Explicit consent for special category health data\n- Article 17: Right to erasure (implement \`DELETE /api/user/:id\`)\n- Article 20: Data portability\n\nAsk me about a specific regulation, code implementation, or compliance gap.`;
-
-        // General / unknown — acknowledge and invite more detail
-        } else {
-          const topicPreview = text.length > 80 ? text.slice(0, 77) + '...' : text;
-          aiText = `I got your question about **"${topicPreview}"**.\n\nThe backend AI service is temporarily unreachable, so I'm running in offline mode. I can still help with:\n\n- 💻 Programming and code (any language)\n- 🧪 Science, math, history, general knowledge  \n- 🏥 HIPAA, GDPR, FHIR, App Store compliance\n- ✍️ Writing, emails, summaries\n- 🍳 Recipes, travel, and anything else\n\nCould you give me a bit more detail about what you need? I'll do my best to help directly.`;
-        }
-      }
+          setDisplayedText(soFar);
+        },
+      });
 
       setIsLoading(false);
 
@@ -830,6 +765,19 @@ export const AiChatPanel = function AiChatPanel({
 
       const FULL_DISPLAY_THRESHOLD = 2000;
       const placeholderMsg: ChatMessage = { role: 'assistant', content: '', timestamp: new Date().toISOString() };
+
+      if (streamedLive) {
+        // Already shown live while streaming: just store the final text.
+        setMessages(prev => {
+          const updated = [...prev];
+          updated[updated.length - 1] = { role: 'assistant', content: aiText, timestamp: new Date().toISOString() };
+          return updated;
+        });
+        setDisplayedText('');
+        setIsTyping(false);
+        return;
+      }
+
       setMessages(prev => [...prev, placeholderMsg]);
 
       if (aiText.length > FULL_DISPLAY_THRESHOLD) {
@@ -852,11 +800,19 @@ export const AiChatPanel = function AiChatPanel({
 
     } catch (err: any) {
       setIsLoading(false);
-      setMessages(prev => [...prev, {
-        role: 'assistant',
-        content: `I'm here to help! ${err?.message || 'Please ask your question again.'}`,
-        timestamp: new Date().toISOString()
-      }]);
+      setIsTyping(false);
+      setDisplayedText('');
+      const reason = err instanceof AiClientError ? err.message : 'Something went wrong. Please try again.';
+      if (streamedLive && liveText) {
+        // Keep what was received and mark it as cut off.
+        setMessages(prev => {
+          const updated = [...prev];
+          updated[updated.length - 1] = { role: 'assistant', content: `${liveText}\n\n*(Response interrupted. Ask me to continue.)*`, timestamp: new Date().toISOString() };
+          return updated;
+        });
+      } else {
+        setMessages(prev => [...prev, { role: 'assistant', content: `⚠️ ${reason}`, timestamp: new Date().toISOString() }]);
+      }
     }
   }, [input, isLoading, messages, pendingAttachments, initialContext, animateText, issues, repoContext, workspaceFiles, workspacePath, repoName, activeSessionId]);
 

@@ -212,10 +212,10 @@ router.delete('/blog/:id', authenticateToken, requireAdmin, userRateLimiter.midd
 // ─── Backup Management ─────────────────────────────────────────────────────
 
 // POST /api/admin/backup/create
-router.post('/backup/create', authenticateToken, apiLimiter, async (req: any, res: any) => {
+router.post('/backup/create', authenticateToken, requireAdmin, apiLimiter, async (req: any, res: any) => {
   try {
     const backupPath = await backupService.createBackup();
-    res.status(200).json({ message: 'Backup created successfully', path: backupPath });
+    res.status(200).json({ message: 'Backup created successfully', file: path.basename(backupPath) });
   } catch (error) {
     logger.logError(error, { context: 'Create Backup' });
     res.status(500).json({ error: 'SERVER_ERROR', message: 'Failed to create backup' });
@@ -223,7 +223,7 @@ router.post('/backup/create', authenticateToken, apiLimiter, async (req: any, re
 });
 
 // GET /api/admin/backup/list
-router.get('/backup/list', authenticateToken, async (req: any, res: any) => {
+router.get('/backup/list', authenticateToken, requireAdmin, async (req: any, res: any) => {
   try {
     const backups = backupService.listBackups();
     res.status(200).json({ backups });
@@ -233,12 +233,22 @@ router.get('/backup/list', authenticateToken, async (req: any, res: any) => {
   }
 });
 
-// POST /api/admin/backup/restore
-router.post('/backup/restore', authenticateToken, apiLimiter, async (req: any, res: any) => {
+// POST /api/admin/backup/restore  (destructive: replaces current data)
+router.post('/backup/restore', authenticateToken, requireAdmin, apiLimiter, async (req: any, res: any) => {
   try {
-    const { backupFile } = req.body;
-    if (!backupFile) return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Backup file is required' });
-    const backupPath = path.join(process.cwd(), 'backups', backupFile);
+    const { backupFile, confirm } = req.body || {};
+    if (typeof backupFile !== 'string' || !backupFile) {
+      return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Backup file is required' });
+    }
+    if (confirm !== 'RESTORE') {
+      return res.status(400).json({ error: 'CONFIRMATION_REQUIRED', message: 'Restore replaces existing data. Send { "confirm": "RESTORE" } to proceed.' });
+    }
+    // Only files that backupService itself lists are restorable (blocks path traversal).
+    const backupPath = backupService.resolveBackupPath(backupFile);
+    if (!backupPath) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Backup not found' });
+    }
+    logger.warn('Database restore requested', { by: req.user?.id, file: backupFile });
     await backupService.restoreBackup(backupPath);
     res.status(200).json({ message: 'Backup restored successfully' });
   } catch (error) {

@@ -8,9 +8,11 @@
     "dev": "vite --config frontend/vite.config.ts",
     "dev:frontend": "vite --config frontend/vite.config.ts",
     "dev:server": "tsx watch backend/index.ts",
+    "start": "node --import tsx backend/index.ts",
     "dev:all": "concurrently \"npm run dev:frontend\" \"npm run dev:server\"",
     "test": "tsx devops/tests/run-all-tests.ts",
-    "typecheck:backend": "tsc --noEmit --project devops/tsconfig.json"
+    "typecheck:backend": "tsc --noEmit --project devops/tsconfig.json",
+    "check": "npm run typecheck:backend && npm test && npm run build"
   },
   "dependencies": {
     "@babel/parser": "^8.0.4",

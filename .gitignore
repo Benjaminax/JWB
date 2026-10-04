@@ -33,3 +33,10 @@ pnpm-debug.log*
 *.sln
 *.sw?
 .DS_Store
+
+# Runtime data that must never be committed (database dumps, cloned scan targets, logs)
+backups/
+scans/
+logs/
+*.archive.gz
+*.ndjson.gz

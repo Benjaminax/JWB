@@ -1,3 +1,4 @@
+import { apiBase, authHeaders } from '../lib/aiClient';
 import { useState, useCallback, useEffect, useRef } from 'react';
 
 export function useAiEvaluation() {
@@ -38,15 +39,18 @@ export function useAiEvaluation() {
     setIsAiLoading(true);
     setAiResult(null);
     try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const apiBaseUrl = (import.meta as any).env?.VITE_API_URL || "http://localhost:3001";
-      const response = await fetch(`${apiBaseUrl}/api/ai/evaluate`, {
+      const response = await fetch(`${apiBase()}/ai/evaluate`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders(),
+        credentials: "include",
         body: JSON.stringify({ prompt })
       });
-      const data = await response.json();
-      setAiResult(data.result);
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data?.result) {
+        setAiResult(data?.message || "The AI assistant could not answer right now.");
+      } else {
+        setAiResult(data.result);
+      }
     } catch (e) {
       setAiResult("Error evaluating task with AI.");
     } finally {

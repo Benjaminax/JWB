@@ -161,6 +161,18 @@ class WebSocketService {
     });
   }
 
+  /** Close all sockets and the WebSocket server (used during graceful shutdown). */
+  close(): Promise<void> {
+    return new Promise((resolve) => {
+      if (!this.wss) return resolve();
+      for (const client of this.wss.clients) {
+        client.close(1001, 'Server shutting down');
+      }
+      this.wss.close(() => resolve());
+      this.clients.clear();
+    });
+  }
+
   getConnectedUsers(): string[] {
     return Array.from(this.clients.keys());
   }

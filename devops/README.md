@@ -1,25 +1,18 @@
-# DevOps Configuration
+# DevOps
 
-This directory contains DevOps and CI/CD documentation and templates for the JWB3 project.
+Everything needed to build, test, ship and run JWB CORE.
 
-## CI/CD Workflows
+| Concern | Where |
+|---|---|
+| CI (typecheck, tests, build, Node 20 + 22) | `.github/workflows/ci.yml` |
+| Security (npm audit, CodeQL, dependency review) | `.github/workflows/security.yml` |
+| Container build and publish (GHCR) | `.github/workflows/docker.yml`, `Dockerfile` |
+| Local / single-host stack | `docker-compose.yml` |
+| Dependency updates | `.github/dependabot.yml` |
+| PR checklist | `.github/PULL_REQUEST_TEMPLATE.md` |
+| Agent / contributor instructions | `AGENTS.md` (repo root) |
+| Deploy, operate, back up, recover | `devops/deployment-guide.md` |
 
-The GitHub Actions workflows are located in `.github/workflows/` (GitHub's required location):
+GitHub only reads workflows and templates from the repository-root `.github/` directory. Do not keep copies under `devops/`.
 
-- `ci-cd.yml` - Main CI/CD pipeline for testing and building
-- `compliance-scan.yml` - Automated compliance scanning workflow
-- `dependency-check.yml` - Dependency vulnerability scanning
-
-## Pull Request Template
-
-The `PULL_REQUEST_TEMPLATE.md` file provides a template for pull requests to ensure consistent documentation and review processes.
-
-## Deployment Notes
-
-For production deployment, ensure the following environment variables are configured:
-- Database connections
-- API keys for external services
-- Security secrets (JWT, CSRF, etc.)
-- OAuth provider credentials
-
-See the main project README.md for detailed setup instructions.
+Run everything CI runs, locally: `npm run check`.

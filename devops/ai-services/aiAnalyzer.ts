@@ -1,7 +1,7 @@
 import { logger } from '../../backend/utils/logger.js';
+import { complete, getProviders } from './llm.js';
+import { redactSecrets } from './safety.js';
 import type { EngineRawResult } from '../../backend/scanner/engines/d4Engine.js';
-
-const GROQ_MODEL = 'llama-3.3-70b-versatile';
 
 export interface CriterionResult {
   id: string;
@@ -200,117 +200,34 @@ export interface LLMMessage {
 }
 
 /**
- * Robust LLM call helper that prefers Groq and falls back to Hugging Face.
- * Handles API keys, model configuration, prompts, and returns raw text responses.
+ * LLM call helper for the deep scan. Delegates to the shared client in llm.ts, which handles
+ * provider fallback, timeouts, retries and circuit breaking. Scoring stays deterministic; the
+ * model is only used to improve explanations.
  */
 async function callLLMWithFallback(
   messages: LLMMessage[],
   temperature: number = 0.1,
   responseFormatObject: boolean = false
 ): Promise<string> {
-  const enableExternal = process.env.ENABLE_EXTERNAL_LLMS !== 'false';
-  const groqKey = process.env.GROQ_API_KEY;
-  const hfKey = process.env.HUGGINGFACE_API_KEY;
-  const hfModel = process.env.HUGGINGFACE_MODEL || 'gpt2';
-  const groqModel = process.env.GROQ_MODEL || GROQ_MODEL;
+  // Findings contain repository text, so redact secrets before they leave the server.
+  const safeMessages = messages.map((m) => ({ role: m.role, content: redactSecrets(m.content) }));
+  const { text } = await complete(safeMessages, {
+    temperature,
+    maxTokens: 1500,
+    json: responseFormatObject,
+    timeoutMs: 45_000,
+  });
+  return responseFormatObject ? extractJsonObject(text) : text;
+}
 
-  if (!enableExternal) {
-    throw new Error('External LLMs are disabled via configuration');
-  }
-
-  // 1. Try Groq
-  if (groqKey) {
-    try {
-      logger.info(`[aiAnalyzer] Attempting call to Groq API using model ${groqModel}...`);
-      const bodyPayload: any = {
-        model: groqModel,
-        messages,
-        max_tokens: 1500,
-        temperature,
-      };
-      if (responseFormatObject) {
-        bodyPayload.response_format = { type: 'json_object' };
-      }
-
-      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${groqKey}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(bodyPayload)
-      });
-
-      if (response.ok) {
-        const resData: any = await response.json();
-        const rawText = resData.choices?.[0]?.message?.content || '';
-        if (rawText.trim()) {
-          logger.info('[aiAnalyzer] Groq API call successful');
-          return rawText;
-        }
-      } else {
-        const bodyText = await response.text().catch(() => '<no body>');
-        logger.warn(`[aiAnalyzer] Groq API returned status ${response.status}: ${bodyText}`);
-      }
-    } catch (err: any) {
-      logger.warn(`[aiAnalyzer] Groq API call threw an error: ${err?.message || err}`);
-    }
-  }
-
-  // 2. Try Hugging Face fallback
-  if (hfKey) {
-    try {
-      logger.info(`[aiAnalyzer] Falling back to Hugging Face API (model: ${hfModel})...`);
-      const systemMsg = messages.find(m => m.role === 'system')?.content || '';
-      const userMsg = messages.find(m => m.role === 'user')?.content || '';
-      const combinedPrompt = systemMsg ? `${systemMsg}\n\n${userMsg}` : userMsg;
-
-      const response = await fetch(`https://api-inference.huggingface.co/models/${hfModel}`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${hfKey}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          inputs: combinedPrompt,
-          parameters: {
-            max_new_tokens: 1200,
-            temperature,
-          }
-        })
-      });
-
-      if (response.ok) {
-        const hfData: any = await response.json();
-        let rawText = '';
-        if (Array.isArray(hfData) && hfData[0]?.generated_text) {
-          rawText = hfData[0].generated_text;
-        } else if (typeof hfData?.generated_text === 'string') {
-          rawText = hfData.generated_text;
-        } else if (typeof hfData === 'string') {
-          rawText = hfData;
-        } else {
-          rawText = JSON.stringify(hfData);
-        }
-
-        if (rawText.startsWith(combinedPrompt)) {
-          rawText = rawText.substring(combinedPrompt.length).trim();
-        }
-
-        if (rawText.trim()) {
-          logger.info('[aiAnalyzer] Hugging Face API call successful');
-          return rawText;
-        }
-      } else {
-        const bodyText = await response.text().catch(() => '<no body>');
-        logger.warn(`[aiAnalyzer] Hugging Face API returned status ${response.status}: ${bodyText}`);
-      }
-    } catch (err: any) {
-      logger.warn(`[aiAnalyzer] Hugging Face API call threw an error: ${err?.message || err}`);
-    }
-  }
-
-  throw new Error('All external LLM API providers failed or are unconfigured');
+/** Models sometimes wrap JSON in ```json fences or add a sentence around it. Return just the object. */
+export function extractJsonObject(text: string): string {
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = (fenced ? fenced[1] : text).trim();
+  if (candidate.startsWith('{') || candidate.startsWith('[')) return candidate;
+  const first = candidate.indexOf('{');
+  const last = candidate.lastIndexOf('}');
+  return first !== -1 && last > first ? candidate.slice(first, last + 1) : candidate;
 }
 
 /**
@@ -341,7 +258,7 @@ export async function runAIDeepScan(
   
   // ── 2. OPTIONAL: AI for explanation enhancement only ─────────────────
   const enableExternal = process.env.ENABLE_EXTERNAL_LLMS !== 'false';
-  const hasKeys = !!(process.env.GROQ_API_KEY || process.env.HUGGINGFACE_API_KEY);
+  const hasKeys = getProviders().length > 0;
   
   if (enableExternal && hasKeys) {
     try {
@@ -433,7 +350,7 @@ DO NOT return any other text, markdown blocks, or explanation outside the JSON o
               logger.warn('[aiAnalyzer] AI response parsed successfully but no justifications array found');
             }
           } catch (err) {
-            logger.warn(`[aiAnalyzer] Failed to parse AI explanation JSON: ${String(err)} - raw response was: ${rawText}`);
+            logger.warn(`[aiAnalyzer] Failed to parse AI explanation JSON: ${String(err)} - raw response (first 300 chars): ${String(rawText).slice(0, 300)}`);
           }
         }
       } catch (err: any) {

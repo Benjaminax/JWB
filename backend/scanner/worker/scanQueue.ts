@@ -40,6 +40,7 @@ class ScanQueueManager extends EventEmitter {
   private maxConcurrency: number;
   private queue: string[] = [];
   private workerScriptPath: string;
+  private accepting = true;
 
   constructor() {
     super();
@@ -125,6 +126,16 @@ class ScanQueueManager extends EventEmitter {
     });
   }
 
+  /** Snapshot of queue state, used by /ready, metrics and graceful shutdown. */
+  public getStats(): { active: number; queued: number; total: number; accepting: boolean } {
+    return { active: this.activeWorkers, queued: this.queue.length, total: this.jobs.size, accepting: this.accepting };
+  }
+
+  /** Stop starting new jobs (running jobs continue). Called when shutdown begins. */
+  public stopAccepting(): void {
+    this.accepting = false;
+  }
+
   public getJob(id: string): ScanJob | undefined {
     return this.jobs.get(id);
   }
@@ -134,7 +145,7 @@ class ScanQueueManager extends EventEmitter {
   }
 
   private async processNext(): Promise<void> {
-    if (this.activeWorkers >= this.maxConcurrency || this.queue.length === 0) {
+    if (!this.accepting || this.activeWorkers >= this.maxConcurrency || this.queue.length === 0) {
       return;
     }
 

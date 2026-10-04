@@ -33,7 +33,8 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
 import crypto from 'crypto';
-import { createServer } from 'http';
+import { createServer, type Server } from 'http';
+import mongoose from 'mongoose';
 import { initDb } from './db.js';
 import { cacheService } from './utils/cache.js';
 import { backupService } from './utils/backup.js';
@@ -41,6 +42,7 @@ import { webSocketService } from './utils/websocket.js';
 import { IPSecurity, securityHeaders, validateRequest, sessionSecurity } from './utils/security.js';
 import { clearAllClonedScans } from './scanner/cloner.js';
 import { createRedisRateLimitStore } from './utils/redisRateLimitStore.js';
+import { scanQueue } from './scanner/worker/scanQueue.js';
 
 // ─── Route modules ─────────────────────────────────────────────────────────
 import authRoutes from './routes/auth.js';
@@ -55,6 +57,15 @@ import githubRoutes from './routes/github.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
+
+// Behind nginx / a load balancer / Cloudflare, req.ip is the proxy's IP unless this is set.
+// Without it every user shares one rate-limit bucket. Opt in explicitly (see .env.example).
+if (process.env.TRUST_PROXY === 'true') {
+  app.set('trust proxy', 1);
+}
+
+let isShuttingDown = false;
+let httpServer: Server | undefined;
 
 // ─── Insecure-default secret detection ────────────────────────────────────
 const INSECURE_JWT_DEFAULTS = ['jwb-core-super-secret-key-2026', 'jwb-core-refresh-secret-2026', 'dev-only-csrf-secret-do-not-use-in-prod'];
@@ -159,8 +170,26 @@ app.get('/', (_req, res) => {
   res.json({ status: 'ok', message: 'JWB CORE API Server', version: '1.0.0', timestamp: new Date().toISOString() });
 });
 
+// Liveness: "is the process up?" Never touches dependencies, so a DB blip does not restart the pod.
 app.get('/health', (_req, res) => {
-  res.json({ status: 'healthy', cache: cacheService.isCacheAvailable() ? 'available' : 'unavailable', timestamp: new Date().toISOString() });
+  res.json({
+    status: 'healthy',
+    uptime: Math.round(process.uptime()),
+    cache: cacheService.isCacheAvailable() ? 'available' : 'unavailable',
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// Readiness: "should I receive traffic?" 503 while the DB is down or the server is draining.
+app.get('/ready', (_req, res) => {
+  const dbReady = mongoose.connection.readyState === 1;
+  const ready = dbReady && !isShuttingDown;
+  res.status(ready ? 200 : 503).json({
+    status: ready ? 'ready' : 'not_ready',
+    checks: { database: dbReady ? 'up' : 'down', shuttingDown: isShuttingDown },
+    scans: scanQueue.getStats(),
+    timestamp: new Date().toISOString(),
+  });
 });
 
 // ─── Security middleware ───────────────────────────────────────────────────
@@ -419,19 +448,65 @@ if (process.env.SENTRY_DSN) {
 }
 
 // ─── Server startup & Process Shutdown Cleanup ─────────────────────────────
+const SHUTDOWN_TIMEOUT_MS = parseInt(process.env.SHUTDOWN_TIMEOUT_MS || '25000', 10);
+
 const handleShutdown = async (signal: string) => {
-  console.log(`\n[Shutdown] Received ${signal}. Cleaning up all local scan files...`);
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  logger.info(`[Shutdown] Received ${signal}. Draining...`);
+
+  // Hard deadline so a stuck connection can never block a deploy forever.
+  const force = setTimeout(() => {
+    logger.error('[Shutdown] Timed out, forcing exit');
+    process.exit(1);
+  }, SHUTDOWN_TIMEOUT_MS);
+  force.unref();
+
   try {
-    await clearAllClonedScans();
+    backupService.stop();
+    scanQueue.stopAccepting();
+
+    // 1. Stop accepting new connections (readiness already returns 503).
+    const closed = new Promise<void>((resolve) => (httpServer ? httpServer.close(() => resolve()) : resolve()));
+    httpServer?.closeIdleConnections?.();
+
+    // 2. Let in-flight scans finish before deleting their working files.
+    while (scanQueue.getStats().active > 0) {
+      await new Promise((r) => setTimeout(r, 250));
+    }
+
+    await webSocketService.close();
+    httpServer?.closeAllConnections?.();
+    await closed;
+
+    // 3. Now it is safe to clean up and disconnect dependencies.
+    await clearAllClonedScans().catch((err) => logger.warn('[Shutdown] Failed to clear scan files', { err }));
+    await cacheService.disconnect().catch(() => undefined);
+    await mongoose.connection.close().catch(() => undefined);
+
+    logger.info('[Shutdown] Clean exit');
+    process.exit(0);
   } catch (err) {
-    console.error('[Shutdown] Failed to clear local scan files:', err);
+    logger.error('[Shutdown] Error during shutdown', { err });
+    process.exit(1);
   }
-  process.exit(0);
 };
 
-process.on('SIGINT', () => handleShutdown('SIGINT'));
-process.on('SIGTERM', () => handleShutdown('SIGTERM'));
-process.on('SIGBREAK', () => handleShutdown('SIGBREAK'));
+process.on('SIGINT', () => void handleShutdown('SIGINT'));
+process.on('SIGTERM', () => void handleShutdown('SIGTERM'));
+process.on('SIGBREAK', () => void handleShutdown('SIGBREAK'));
+
+process.on('unhandledRejection', (reason) => {
+  logger.error('[Process] Unhandled promise rejection', { reason });
+});
+process.on('uncaughtException', (err) => {
+  logger.error('[Process] Uncaught exception, exiting', { err });
+  if (process.env.SENTRY_DSN) {
+    Sentry.flush(2000).finally(() => process.exit(1));
+  } else {
+    process.exit(1);
+  }
+});
 
 const startServer = async () => {
   console.log('Starting server initialization...');
@@ -454,6 +529,7 @@ const startServer = async () => {
 
   console.log('Creating HTTP server...');
   const server = createServer(app);
+  httpServer = server;
 
   console.log('Initializing WebSocket service...');
   try {
@@ -464,9 +540,16 @@ const startServer = async () => {
   }
 
   server.listen(PORT, () => {
+    // Slow-loris protection and sane keep-alive behind load balancers
+    server.headersTimeout = 65_000;
+    server.keepAliveTimeout = 61_000;
     console.log(`Server running on http://localhost:${PORT}`);
     console.log(`WebSocket server running on ws://localhost:${PORT}/ws`);
   });
 };
 
-startServer().catch(console.error);
+startServer().catch((err) => {
+  // Exit non-zero so Docker / the orchestrator restarts us, instead of idling as a dead process.
+  logger.error('[Startup] Fatal error, exiting', { err });
+  process.exit(1);
+});

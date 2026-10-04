@@ -44,6 +44,9 @@ async function main() {
     // 3. Background Worker Queue & Concurrency Tests
     await runScript('./test-worker-queue.ts');
 
+    // 4. AI services: redaction, workspace access control, provider failover, streaming, route security
+    await runScript('./test-ai-services.ts');
+
     console.log('\n================================================================');
     console.log('  ALL TEST SUITES PASSED SUCCESSFULLY (100% GREEN)');
     console.log('================================================================\n');

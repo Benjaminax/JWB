@@ -15,7 +15,7 @@ COPY frontend ./frontend
 RUN npm run build
 
 # ── frontend: static files behind unprivileged nginx (port 8080) ───────────
-FROM nginxinc/nginx-unprivileged:1.27-alpine AS frontend
+FROM nginxinc/nginx-unprivileged:1.31-alpine AS frontend
 COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=frontend-build /app/frontend/dist /usr/share/nginx/html
 EXPOSE 8080

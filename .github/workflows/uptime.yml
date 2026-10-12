@@ -1,0 +1,35 @@
+name: Uptime check
+
+# Pings the production API every 15 minutes. If it is down the run FAILS, and GitHub emails
+# the people who have workflow-failure notifications on. Free alternative to a paid monitor.
+# Needs the repository variable PRODUCTION_API_URL (Settings -> Secrets and variables -> Actions -> Variables),
+# e.g. https://jwb-core-api.fly.dev . Does nothing until that variable is set.
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: ${{ vars.PRODUCTION_API_URL != '' }}
+    steps:
+      - name: Liveness and readiness
+        run: |
+          base="${{ vars.PRODUCTION_API_URL }}"
+          fail=0
+          for path in /health /ready; do
+            ok=0
+            for attempt in 1 2 3; do
+              code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$base$path" || echo 000)
+              echo "$path attempt $attempt: HTTP $code"
+              [ "$code" = "200" ] && ok=1 && break
+              sleep 5
+            done
+            [ "$ok" = "1" ] || { echo "::error::$path is failing on $base"; fail=1; }
+          done
+          exit $fail

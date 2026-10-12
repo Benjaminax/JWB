@@ -13,9 +13,10 @@ Scan results are indicators, not certification. Do not change copy or scoring in
 |---|---|
 | Install (use this, never `npm install`, so the lockfile is respected) | `npm ci` |
 | Backend typecheck | `npm run typecheck:backend` |
-| Tests (scanner AST, benchmark corpus, worker queue) | `npm test` |
+| Tests (scanner AST, benchmark corpus, worker queue, AI, agents, metrics) | `npm test` |
 | Frontend production build | `npm run build` |
 | **Everything CI runs** | `npm run check` |
+| Time a full scan against the 10-minute target | `npm run measure:scan -- <folder>` |
 | Dev (API + web, hot reload) | `npm run dev:all` |
 | Run API like production | `npm start` |
 | Full stack in containers | `cp backend/.env.example backend/.env` then `docker compose up --build` |
@@ -38,6 +39,8 @@ Node 22 (see `.nvmrc`); CI also tests Node 20. Package manager is **npm** (ignor
   - `llm.ts` provider client (Claude, Grok, OpenAI, Groq, custom): retries, failover, circuit breaker, streaming
   - `prompts.ts` system prompt and context builder; `workspace.ts` safe repo retrieval; `safety.ts` redaction and fencing
   - `aiAnalyzer.ts` deterministic scoring; the model only improves explanations
+- `backend/agents/`: live agents (`probe.ts` endpoint probe, `fhirValidator.ts`), `ssrf.ts` safe outbound fetch (always use `safeFetch` for user-supplied URLs); routes in `backend/routes/agents.ts`
+- `backend/utils/metrics.ts`: Prometheus `/metrics` (needs `METRICS_TOKEN`)
 - `devops/tests/`: test runner (`run-all-tests.ts`); `devops/tsconfig.json`: backend tsconfig
 - `frontend/src/`: React app; `.github/workflows/`: CI
 

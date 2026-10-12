@@ -12,7 +12,8 @@
     "dev:all": "concurrently \"npm run dev:frontend\" \"npm run dev:server\"",
     "test": "tsx devops/tests/run-all-tests.ts",
     "typecheck:backend": "tsc --noEmit --project devops/tsconfig.json",
-    "check": "npm run typecheck:backend && npm test && npm run build"
+    "check": "npm run typecheck:backend && npm test && npm run build",
+    "measure:scan": "tsx devops/scripts/measure-scan-time.ts"
   },
   "dependencies": {
     "@babel/parser": "^8.0.4",
@@ -130,6 +131,7 @@
   "overrides": {
     "react-router": "^7.18.3",
     "vite": "^6.4.3",
-    "dompurify": "^3.4.13"
+    "dompurify": "^3.4.16",
+    "@grpc/grpc-js": "^1.14.5"
   }
 }

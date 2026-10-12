@@ -53,6 +53,8 @@ import notificationRoutes from './routes/notifications.js';
 import { aiRouter as aiRoutes } from '../devops/ai-services/index.js';
 import evaluationRoutes from './routes/evaluations.js';
 import fhirRoutes from './routes/fhir.js';
+import agentsRoutes from './routes/agents.js';
+import { metricsHandler, metricsMiddleware } from './utils/metrics.js';
 import githubRoutes from './routes/github.js';
 
 const app = express();
@@ -194,6 +196,8 @@ app.get('/ready', (_req, res) => {
 
 // ─── Security middleware ───────────────────────────────────────────────────
 app.use(helmet());
+app.use(metricsMiddleware);
+app.get('/metrics', metricsHandler);
 // CORS: allow dev origins and any production origins from env
 const allowedOrigins = [
   'http://localhost:5173',
@@ -434,6 +438,7 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api/evaluations', evaluationRoutes);
 app.use('/api/fhir', fhirRoutes);
+app.use('/api/agents', agentsRoutes);
 app.use('/api/github', githubRoutes);
 // Push notification sub-routes are also handled inside notificationRoutes under /api/notifications/push/*
 // For backwards compatibility the /api/push/* prefix is also mounted:

@@ -41,6 +41,9 @@ class ScanQueueManager extends EventEmitter {
   private queue: string[] = [];
   private workerScriptPath: string;
   private accepting = true;
+  // Lifetime counters for /metrics. Bounded: one number each, plus a small ring of recent durations.
+  private counters = { enqueued: 0, completed: 0, failed: 0, timedOut: 0 };
+  private recentDurationsMs: number[] = [];
 
   constructor() {
     super();
@@ -75,6 +78,7 @@ class ScanQueueManager extends EventEmitter {
     };
 
     this.jobs.set(id, job);
+    this.counters.enqueued++;
     this.queue.push(id);
     this.emit('job_created', job);
 
@@ -131,6 +135,20 @@ class ScanQueueManager extends EventEmitter {
     return { active: this.activeWorkers, queued: this.queue.length, total: this.jobs.size, accepting: this.accepting };
   }
 
+  private recordDuration(job: ScanJob) {
+    if (!job.startedAt || !job.completedAt) return;
+    this.recentDurationsMs.push(job.completedAt.getTime() - job.startedAt.getTime());
+    if (this.recentDurationsMs.length > 200) this.recentDurationsMs.shift();
+  }
+
+  /** Counters and duration percentiles over the most recent 200 scans (for /metrics and the 10-minute target). */
+  public getMetrics() {
+    const d = [...this.recentDurationsMs].sort((a, b) => a - b);
+    const pct = (p: number) => (d.length ? d[Math.min(d.length - 1, Math.ceil((p / 100) * d.length) - 1)] : 0);
+    return { ...this.counters, ...this.getStats(), concurrency: this.maxConcurrency,
+      duration: { samples: d.length, p50Ms: pct(50), p95Ms: pct(95), maxMs: d.length ? d[d.length - 1] : 0 } };
+  }
+
   /** Stop starting new jobs (running jobs continue). Called when shutdown begins. */
   public stopAccepting(): void {
     this.accepting = false;
@@ -178,6 +196,8 @@ class ScanQueueManager extends EventEmitter {
       job.progressPercent = 100;
       job.completedAt = new Date();
       job.result = result;
+      this.counters.completed++;
+      this.recordDuration(job);
 
       logger.info(`[ScanQueue] Job ${job.id} completed successfully`);
       this.emit('completed', job);
@@ -187,6 +207,9 @@ class ScanQueueManager extends EventEmitter {
       job.progressMessage = `Scan failed: ${err.message}`;
       job.error = err.message || 'Unknown scan error';
       job.completedAt = new Date();
+      this.counters.failed++;
+      if (/timed out/i.test(String(err?.message))) this.counters.timedOut++;
+      this.recordDuration(job);
 
       logger.error(`[ScanQueue] Job ${job.id} failed: ${err.message}`, err);
       this.emit('failed', job);

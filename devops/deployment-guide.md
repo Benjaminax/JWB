@@ -5,6 +5,9 @@
 |---|---|---|
 | `ci.yml` | push / PR to `main`, `develop` | `npm ci`, backend typecheck, tests, frontend build on Node 20 and 22 |
 | `security.yml` | push / PR / weekly | `npm audit` (prod deps block on high), CodeQL, dependency review on PRs |
+| `ci.yml` job `compose-smoke` | after `check` passes | starts the real stack (`docker compose up`), checks `/health`, `/ready` (database up), frontend `/healthz`, and that `/metrics` is protected |
+| `deploy.yml` | manual, or tag `v*` | verifies (typecheck, tests, audit), then deploys the API to Fly.io through the protected `production` environment |
+| `uptime.yml` | every 15 min | checks `/health` and `/ready` on production; a failed run emails you |
 | `docker.yml` | PR (build only), push to `main`, tags `v*` | builds `backend` and `frontend` images; pushes to `ghcr.io/<owner>/<repo>-backend` and `-frontend` |
 
 CodeQL and dependency review are free for public repositories; private repositories need GitHub Advanced Security.
@@ -59,6 +62,29 @@ Set at least one provider key in `backend/.env` (see the AI section of `.env.exa
 - All AI routes require login (`AI_REQUIRE_AUTH`). Per-user rate limit `AI_RATE_LIMIT_PER_MIN`, concurrency `AI_MAX_CONCURRENT`.
 - Behind nginx, proxy `/api/ai/chat/stream` with buffering off (`proxy_buffering off;`); the API also sends `X-Accel-Buffering: no`.
 - Data governance: code excerpts and scan findings are sent to the chosen provider after secrets and SSNs are redacted. Redaction is a safety net, not a guarantee. For real patient data use a provider under a BAA, or set `ENABLE_EXTERNAL_LLMS=false`.
+
+## Deploy to Fly.io (API)
+One-time setup, on a computer with `flyctl` installed (https://fly.io/docs/flyctl/install/):
+1. `fly auth login`, then `fly apps create <your-app-name>` and put that name in `app = "..."` in `fly.toml`.
+2. Set secrets (these never go in git): `fly secrets set MONGODB_URI="..." JWT_SECRET="$(openssl rand -hex 32)" CSRF_SECRET="$(openssl rand -hex 32)" METRICS_TOKEN="$(openssl rand -hex 24)" FRONTEND_URL="https://..." ALLOWED_ORIGINS="https://..."` plus any AI keys. Use a MongoDB Atlas free cluster for `MONGODB_URI`.
+3. `fly tokens create deploy` -> save as repository secret `FLY_API_TOKEN` (Settings > Secrets and variables > Actions).
+4. Add repository variable `PRODUCTION_API_URL` (for example `https://<your-app-name>.fly.dev`).
+5. Settings > Environments > New environment `production` > add yourself and a teammate as required reviewers.
+6. Actions > Deploy > Run workflow. After approval it deploys and waits for `/ready` to return 200.
+The frontend can go to Netlify/Vercel/Cloudflare Pages (build command `npm run build`, output `frontend/dist`, env `VITE_API_URL=<API URL>`), or use the `frontend` image from `docker.yml`.
+Roll back an API deploy with `fly releases` then `fly deploy --image <previous image>`.
+
+## Monitoring
+- `GET /health` liveness, `GET /ready` readiness (503 when the database is down or the server is shutting down). `uptime.yml` watches both.
+- `GET /metrics` Prometheus format, only when `METRICS_TOKEN` is set: scans active/queued/completed/failed/timed out, scan duration p50/p95, HTTP counts and latency, database up, AI provider health. Scrape with `Authorization: Bearer <token>` (Grafana Cloud free tier or any Prometheus).
+- Suggested alerts: `jwb_database_up == 0` for 2 min; `jwb_scan_duration_p95_seconds > 600` (misses the 10-minute target); `jwb_scans_failed_total` rising; `jwb_ai_provider_up == 0` for all providers.
+- Measure scan speed on demand: `npm run measure:scan -- <folder>` (fails if slower than `SCAN_TARGET_SECONDS`, default 600).
+
+## Live agents
+`GET /api/agents` lists them; both need login and are rate limited (`AGENTS_RATE_LIMIT_PER_MIN`).
+- `POST /api/agents/probe` `{ "url": "https://...", "profile": "web" | "fhir" | "dhis2" }` checks HTTPS, security headers, version disclosure, CORS, and for `fhir` the CapabilityStatement, R4, SMART/OAuth and anonymous patient access; offline-readiness checks (manifest, service worker, compression, caching) for D5.
+- `POST /api/agents/fhir-validate` `{ "workspacePath": "<scan folder>" }` or `{ "resource": {...} }` validates FHIR R4 resources found in a scanned repo. Set `HAPI_FHIR_BASE_URL` (and `engine: "hapi"`) to also use a HAPI server.
+- The probe refuses private, loopback and cloud-metadata addresses (SSRF protection, checked again at connect time and on every redirect). Only probe systems you are allowed to test.
 
 ## Rollback
 Images are tagged by branch, git SHA and version tag. Roll back by redeploying the previous SHA tag. Database changes are not automatically reversible; restore from a backup if a deploy migrated data.

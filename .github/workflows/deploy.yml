@@ -1,0 +1,67 @@
+name: Deploy
+
+# Manual deploys only (Actions tab -> Deploy -> Run workflow), or push a tag like v1.0.0.
+# Uses the protected "production" environment: add required reviewers in
+# Settings -> Environments -> production so someone must approve every deploy.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false   # never cancel a deploy half way
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify before deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.x, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck:backend
+      - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
+
+  deploy:
+    name: Deploy API to Fly.io
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_API_URL }}
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check deploy token
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "::error::FLY_API_TOKEN secret is not set. See devops/deployment-guide.md section 'Deploy to Fly.io'."
+            exit 1
+          fi
+
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Deploy
+        run: flyctl deploy --remote-only --config fly.toml
+
+      - name: Post-deploy readiness check
+        if: ${{ vars.PRODUCTION_API_URL != '' }}
+        run: |
+          for i in $(seq 1 12); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "${{ vars.PRODUCTION_API_URL }}/ready" || true)
+            echo "attempt $i: HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 10
+          done
+          echo "::error::Deployed app did not become ready. Roll back with: flyctl releases rollback"
+          exit 1

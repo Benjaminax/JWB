@@ -47,6 +47,12 @@ async function main() {
     // 4. AI services: redaction, workspace access control, provider failover, streaming, route security
     await runScript('./test-ai-services.ts');
 
+    // 5. Live agents: SSRF protection, FHIR validator, endpoint probe, route security
+    await runScript('./test-agents.ts');
+
+    // 6. Prometheus /metrics endpoint
+    await runScript('./test-metrics.ts');
+
     console.log('\n================================================================');
     console.log('  ALL TEST SUITES PASSED SUCCESSFULLY (100% GREEN)');
     console.log('================================================================\n');

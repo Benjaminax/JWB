@@ -33,7 +33,7 @@ const UserSchema: Schema = new Schema({
   resetPasswordToken: { type: String, required: false },
   resetPasswordExpires: { type: Date, required: false },
   refreshTokens: [{ type: String }],
-  role: { type: String, enum: ['user', 'admin'], default: 'user' },
+  role: { type: String, enum: ['user', 'admin', 'assessor'], default: 'user' },
   theme: { type: String, enum: ['light', 'dark', 'system'], default: 'light' },
   createdAt: { type: Date, default: Date.now }
 });

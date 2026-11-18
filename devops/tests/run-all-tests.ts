@@ -53,6 +53,9 @@ async function main() {
     // 6. Prometheus /metrics endpoint
     await runScript('./test-metrics.ts');
 
+    // 7. Independent Assessor Reviews & Inter-Rater Reliability
+    await runScript('./test-assessment-reviews.ts');
+
     console.log('\n================================================================');
     console.log('  ALL TEST SUITES PASSED SUCCESSFULLY (100% GREEN)');
     console.log('================================================================\n');

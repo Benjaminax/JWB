@@ -3,16 +3,14 @@ import path from 'path';
 dotenv.config({ path: path.resolve(process.cwd(), 'backend/.env') });
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 
-// ─── Sentry MUST be initialised before any other imports so that
-//     OpenTelemetry auto-instrumentation can patch express, http, etc.
-//     Using the v8+ API: expressIntegration + setupExpressErrorHandler.
-import * as Sentry from '@sentry/node';
+// ─── Sentry is only loaded if SENTRY_DSN is provided in the environment.
+//     This avoids pulling in the entire OpenTelemetry dependency tree during
+//     local development or on platforms with filesystem cloud virtualization.
+let Sentry: any = null;
 import { logger } from './utils/logger.js';
 
 if (process.env.SENTRY_DSN) {
-  // H6 Fix: tracesSampleRate set to 0.05 (5%) in production by default (or configured
-  // via SENTRY_TRACES_SAMPLE_RATE env var) instead of hardcoded 1.0 (100%).
-  // 100% trace sampling in production causes severe performance degradation and high Sentry billing costs.
+  Sentry = await import('@sentry/node');
   const sampleRate = process.env.SENTRY_TRACES_SAMPLE_RATE
     ? parseFloat(process.env.SENTRY_TRACES_SAMPLE_RATE)
     : process.env.NODE_ENV === 'production' ? 0.05 : 1.0;
@@ -21,7 +19,6 @@ if (process.env.SENTRY_DSN) {
     dsn: process.env.SENTRY_DSN,
     environment: process.env.NODE_ENV || 'development',
     tracesSampleRate: sampleRate,
-    // expressIntegration wires up request/tracing automatically via OTel
     integrations: [Sentry.expressIntegration()],
   });
   logger.info(`[Sentry] Initialised (sample rate ${sampleRate})`);
@@ -56,6 +53,7 @@ import fhirRoutes from './routes/fhir.js';
 import agentsRoutes from './routes/agents.js';
 import { metricsHandler, metricsMiddleware } from './utils/metrics.js';
 import githubRoutes from './routes/github.js';
+import assessmentReviewRoutes from './routes/assessmentReviews.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -440,6 +438,7 @@ app.use('/api/evaluations', evaluationRoutes);
 app.use('/api/fhir', fhirRoutes);
 app.use('/api/agents', agentsRoutes);
 app.use('/api/github', githubRoutes);
+app.use('/api/reviews', assessmentReviewRoutes);
 // Push notification sub-routes are also handled inside notificationRoutes under /api/notifications/push/*
 // For backwards compatibility the /api/push/* prefix is also mounted:
 app.use('/api/push', notificationRoutes);
@@ -447,7 +446,7 @@ app.use('/api/push', notificationRoutes);
 // ─── Sentry error handler (must be after all routes) ──────────────────────
 // setupExpressErrorHandler is the correct v8+ replacement for
 // the removed Sentry.Handlers.errorHandler() middleware.
-if (process.env.SENTRY_DSN) {
+if (process.env.SENTRY_DSN && Sentry) {
   Sentry.setupExpressErrorHandler(app);
   logger.info('[Sentry] Error handler registered');
 }
@@ -506,7 +505,7 @@ process.on('unhandledRejection', (reason) => {
 });
 process.on('uncaughtException', (err) => {
   logger.error('[Process] Uncaught exception, exiting', { err });
-  if (process.env.SENTRY_DSN) {
+  if (process.env.SENTRY_DSN && Sentry) {
     Sentry.flush(2000).finally(() => process.exit(1));
   } else {
     process.exit(1);

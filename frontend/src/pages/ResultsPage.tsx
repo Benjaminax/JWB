@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { ChevronLeft, Download, Copy, Share2, UploadCloud, ChevronDown, ChevronUp, CheckCircle2, AlertTriangle, Sun, Moon } from "lucide-react";
+import { ChevronLeft, Download, Copy, Share2, UploadCloud, ChevronDown, ChevronUp, CheckCircle2, AlertTriangle, Sun, Moon, Scale } from "lucide-react";
 import { Button, Card, ProgressBar, Toast, CircularProgress } from "../components/ui";
 import { AnimatedScoreReveal } from "../components/shared/AnimatedScoreReveal";
 import { ComplianceRadar } from "../components/shared/ComplianceRadar";
 import { DiffRemediation } from "../components/shared/DiffRemediation";
+import { IndependentAssessorModal } from "../components/shared/IndependentAssessorModal";
 import { api } from "../lib/api";
 import appleStoreLogo from "../assets/logo/apple-store.png";
 import playStoreLogo from "../assets/logo/play-store.png";
@@ -147,6 +148,7 @@ export function ResultsPage({ onNavigate, scanData }: ResultsPageProps) {
   const [expanded, setExpanded] = useState<Set<number>>(new Set([0]));
   const [toast, setToast] = useState<{ message: string; type: "success" | "info" } | null>(null);
   const [lightMode, setLightMode] = useState(true);
+  const [isAssessorModalOpen, setIsAssessorModalOpen] = useState(false);
   const [fhirJson, setFhirJson] = useState<string | null>(null);
   const isDark = !lightMode;
   const domains = normalizeResultDomains(scanData);
@@ -265,6 +267,14 @@ export function ResultsPage({ onNavigate, scanData }: ResultsPageProps) {
             <ChevronLeft size={16} /> Back to Dashboard
           </Button>
           <div className="flex items-center gap-2">
+            <button
+              onClick={() => setIsAssessorModalOpen(true)}
+              className="h-8 px-3 rounded-lg border border-purple-500/30 bg-purple-500/10 hover:bg-purple-500/20 text-purple-400 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+              title="Independent Assessor Audit & SPEC Benchmark Review"
+            >
+              <Scale size={13} />
+              <span>Assessor Audit</span>
+            </button>
             <button
               onClick={() => setLightMode(m => !m)}
               className="w-8 h-8 rounded-lg border border-[#eeeeee] flex items-center justify-center hover:bg-[#f5f5f5] transition-colors"
@@ -565,6 +575,15 @@ export function ResultsPage({ onNavigate, scanData }: ResultsPageProps) {
             ? <pre className="bg-[#f5f5f5] rounded-lg p-4 text-xs text-[#424242] overflow-x-auto leading-5 font-mono">{fhirJson}</pre>
             : <p className="text-sm text-[#757575]">No FHIR QuestionnaireResponse is available for this evaluation.</p>}
         </Card>
+
+        {/* Independent Assessor Audit & Benchmark Modal */}
+        <IndependentAssessorModal
+          isOpen={isAssessorModalOpen}
+          onClose={() => setIsAssessorModalOpen(false)}
+          evaluationId={evaluationId}
+          scanData={scanData}
+          isDark={isDark}
+        />
       </div>
     </div>
   );

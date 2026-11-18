@@ -58,3 +58,21 @@ export const requireAdmin = async (req: any, res: any, next: any) => {
     res.status(500).json({ error: 'SERVER_ERROR', message: 'Internal server error' });
   }
 };
+
+/**
+ * Requires the authenticated user to have 'admin' or 'assessor' role.
+ * Must be used after `authenticateToken`.
+ */
+export const requireAssessorOrAdmin = async (req: any, res: any, next: any) => {
+  try {
+    const user = await User.findById(req.user.id);
+    if (!user || (user.role !== 'admin' && user.role !== 'assessor')) {
+      return res.status(403).json({ error: 'FORBIDDEN', message: 'Assessor or Admin access required' });
+    }
+    next();
+  } catch (error) {
+    logger.logError(error, { context: 'Assessor Authorization' });
+    res.status(500).json({ error: 'SERVER_ERROR', message: 'Internal server error' });
+  }
+};
+

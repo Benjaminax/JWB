@@ -6,7 +6,7 @@ import type { ScanFileIssue } from './DashboardData';
 type EngineDetailTabProps = Record<string, any>;
 
 export function EngineDetailTab(props: EngineDetailTabProps) {
-  const { AlertTriangle, AndroidIcon, AppleIcon, ArrowLeft, CheckCircle2, ChevronDown, ExternalLink, Play, RefreshCw, Scan, engineData, engineFileIssues, getEngineImprovementDetails, isDark, isScanning, mobilePanels, navigateToIssueFile, runScan, scanFileIssues, scanHistory, selectedRepo, setActiveTab, setModalContent, setModalOpen, togglePanel } = props;
+  const { AlertTriangle, AndroidIcon, AppleIcon, ArrowLeft, CheckCircle2, ChevronDown, ExternalLink, Play, RefreshCw, Scan, engineData, engineFileIssues, getEngineImprovementDetails, isDark, isScanning, modalContent, mobilePanels, navigateToIssueFile, runScan, scanFileIssues, scanHistory, selectedRepo, setActiveTab, setModalContent, setModalOpen, togglePanel } = props;
   if (!engineData) {
       return (
         <div className="flex-1 p-8 overflow-y-auto animate-in fade-in duration-300">
@@ -36,7 +36,7 @@ export function EngineDetailTab(props: EngineDetailTabProps) {
   const minScore = Math.min(...scoreHistory);
   const range = maxScore - minScore || 1;
   const points = scoreHistory
-      .map((value, index) => {
+      .map((value: any, index: number) => {
         // handle single-point history by centering the point to avoid division by zero
         const x = scoreHistory.length > 1 ? (index / (scoreHistory.length - 1)) * chartWidth : chartWidth / 2;
         const y = chartHeight - ((value - minScore) / range) * chartHeight;
@@ -138,7 +138,7 @@ export function EngineDetailTab(props: EngineDetailTabProps) {
                     ))}
 
                     {/* Bars */}
-                    {scoreHistory.length > 0 ? scoreHistory.map((point, index) => {
+                    {scoreHistory.length > 0 ? scoreHistory.map((point: any, index: number) => {
                       const barWidth = (chartWidth / scoreHistory.length) * 0.4;
                       const spacing = (chartWidth / scoreHistory.length) * 0.6;
                       const x = index * (chartWidth / scoreHistory.length) + (spacing / 2);
@@ -178,7 +178,7 @@ export function EngineDetailTab(props: EngineDetailTabProps) {
                 {/* X-Axis Labels */}
                 {scoreHistory.length > 0 && (
                   <div className="flex items-center justify-between mt-3">
-                    {scoreHistory.map((_, i) => (
+                    {scoreHistory.map((_: any, i: number) => (
                       <div key={i} className="text-[10px] text-neutral-300 font-bold uppercase tracking-wider text-center" style={{ width: `${100 / scoreHistory.length}%` }}>
                         {i === scoreHistory.length - 1 ? "Today" : `T-${scoreHistory.length - 1 - i}`}
                       </div>
@@ -189,7 +189,7 @@ export function EngineDetailTab(props: EngineDetailTabProps) {
               <div className="space-y-3 text-xs text-neutral-200">
                 {scoreHistory.length > 0 ? (
                   <>
-                    {scoreHistory.slice(-3).map((score, index) => (
+                    {scoreHistory.slice(-3).map((score: any, index: number) => (
                       <div key={index} className="flex items-center justify-between">
                         <span>{index === scoreHistory.length - 3 ? "2 days ago" : index === scoreHistory.length - 2 ? "Yesterday" : "Today"}</span>
                         <span className="font-semibold text-white">{score}</span>
@@ -210,14 +210,14 @@ export function EngineDetailTab(props: EngineDetailTabProps) {
 
           {/* Issues Table */}
           {(() => {
-            const engineFileIssues = scanFileIssues.filter(i =>
+            const engineFileIssues = scanFileIssues.filter((i: any) =>
               engineData.id === 'appstore' ? (i.engine === 'appstore' || i.engine === 'appStore' || i.engine === 'AppStore') :
                 engineData.id === 'hipaa' ? (i.engine === 'hipaa' || i.engine === 'hipaaCompliance') :
                   i.engine === engineData.id
             );
 
-            const errIssues = engineFileIssues.filter(i => i.severity === 'error');
-            const warnIssues = engineFileIssues.filter(i => i.severity === 'warning');
+            const errIssues = engineFileIssues.filter((i: any) => i.severity === 'error');
+            const warnIssues = engineFileIssues.filter((i: any) => i.severity === 'warning');
 
             // Determine if an issue is a synthetic compliance finding (no real file location)
             const isSyntheticFinding = (issue: ScanFileIssue) =>
@@ -299,7 +299,7 @@ export function EngineDetailTab(props: EngineDetailTabProps) {
                             {errIssues.length} Blocking Error{errIssues.length !== 1 ? 's' : ''}
                           </span>
                         </div>
-                        {errIssues.map((issue, idx) => renderIssueRow(issue, idx))}
+                        {errIssues.map((issue: any, idx: number) => renderIssueRow(issue, idx))}
                       </>
                     )}
                     {/* Warnings next */}
@@ -310,7 +310,7 @@ export function EngineDetailTab(props: EngineDetailTabProps) {
                             {warnIssues.length} Advisory Warning{warnIssues.length !== 1 ? 's' : ''}
                           </span>
                         </div>
-                        {warnIssues.map((issue, idx) => renderIssueRow(issue, errIssues.length + idx))}
+                        {warnIssues.map((issue: any, idx: number) => renderIssueRow(issue, errIssues.length + idx))}
                       </>
                     )}
                   </div>
@@ -348,7 +348,7 @@ export function EngineDetailTab(props: EngineDetailTabProps) {
                   </tr>
                 </thead>
                 <tbody>
-                  {scanHistory.map((row, i) => (
+                  {scanHistory.map((row: any, i: number) => (
                     <tr key={i} className="border-t hover:transition-colors last:border-0 hover:bg-white/5" style={{ borderColor: isDark ? "rgba(255,255,255,0.1)" : "#e5e7eb" }}>
                       <td className="px-5 py-3 text-xs font-medium" style={{ color: isDark ? "#9ca3af" : "#6b7280" }}>{row.date}</td>
                       <td className="px-5 py-3 text-xs" style={{ color: isDark ? "#9ca3af" : "#6b7280" }}>{row.source}</td>
@@ -394,13 +394,13 @@ export function EngineDetailTab(props: EngineDetailTabProps) {
             </div>
 
             {(() => {
-              const engineFileIssues = scanFileIssues.filter(i =>
+              const engineFileIssues = scanFileIssues.filter((i: any) =>
                 engineData.id === 'appstore' ? (i.engine === 'appstore' || i.engine === 'appStore' || i.engine === 'AppStore') :
                   engineData.id === 'hipaa' ? (i.engine === 'hipaa' || i.engine === 'hipaaCompliance') :
                     i.engine === engineData.id
               );
-              const errCount = engineFileIssues.filter(i => i.severity === 'error').length;
-              const warnCount = engineFileIssues.filter(i => i.severity === 'warning').length;
+              const errCount = engineFileIssues.filter((i: any) => i.severity === 'error').length;
+              const warnCount = engineFileIssues.filter((i: any) => i.severity === 'warning').length;
 
               return (
                 <>

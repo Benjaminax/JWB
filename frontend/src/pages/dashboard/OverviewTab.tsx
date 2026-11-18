@@ -239,7 +239,7 @@ export function OverviewTab(props: OverviewTabProps) {
               </DropdownMenuTrigger>
 
               <DropdownMenuContent sideOffset={8} align="end" className={`w-48 ${isDark ? 'bg-[#141416] border border-white/10 text-white' : 'bg-white border-gray-200 text-gray-900'}`}>
-                <DropdownMenuItem onSelect={(event) => {
+                <DropdownMenuItem onSelect={(event: any) => {
                   event.preventDefault();
                   setConnectSourceOpen(false);
                   showConnectRepositoryModal(selectedRepo || connectedRepo || "");
@@ -266,7 +266,7 @@ export function OverviewTab(props: OverviewTabProps) {
                 {repositoriesList.length === 0 ? (
                   <DropdownMenuItem disabled className={isDark ? 'text-neutral-500' : 'text-gray-500'}>No repos</DropdownMenuItem>
                 ) : (
-                  repositoriesList.map(repo => (
+                  repositoriesList.map((repo: any) => (
                     <DropdownMenuItem key={repo} onSelect={() => {
                       setConnectSourceOpen(false);
                       setSelectedRepo(repo);
@@ -323,7 +323,7 @@ export function OverviewTab(props: OverviewTabProps) {
           <div className="flex items-center justify-between mb-5">
             <h3 className="text-sm font-semibold uppercase tracking-wider" style={{ color: isDark ? "#cbd5e1" : "#6b7280" }}>App Readiness</h3>
             <div className="flex items-center gap-2">
-              {engines.length > 0 && engines.every(e => e.score >= 80 && e.status === "pass") ? (
+              {engines.length > 0 && engines.every((e: any) => e.score >= 80 && e.status === "pass") ? (
                 <>
                   <div className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)]" />
                   <span className="text-xs font-bold text-emerald-500 uppercase tracking-wider">Static checks pass</span>
@@ -451,13 +451,13 @@ export function OverviewTab(props: OverviewTabProps) {
             <div className="mt-6 pt-5 border-t" style={{ borderColor: isDark ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.08)" }}>
               <div className="text-[10px] font-bold uppercase tracking-wider mb-3" style={{ color: isDark ? "#e5e7eb" : "#4b5563" }}>Language Breakdown</div>
               <div className="flex rounded-full overflow-hidden h-2 w-full mb-3">
-                {computedLanguageBreakdown.map((l, i) => {
+                {computedLanguageBreakdown.map((l: any, i: number) => {
                   const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#f43f5e', '#84cc16', '#a855f7'];
                   return <div key={i} style={{ width: `${l.percent}%`, background: COLORS[i % COLORS.length] }} title={`${l.name} ${l.percent}%`} />;
                 })}
               </div>
               <div className="flex flex-wrap gap-x-4 gap-y-1">
-                {computedLanguageBreakdown.map((l, i) => {
+                {computedLanguageBreakdown.map((l: any, i: number) => {
                   const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#f43f5e', '#84cc16', '#a855f7'];
                   return (
                     <div key={i} className="flex items-center gap-1.5 text-[11px]" style={{ color: isDark ? "#cbd5e1" : "#6b7280" }}>
@@ -600,7 +600,7 @@ export function OverviewTab(props: OverviewTabProps) {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-5">
-            {engines.map((e) => (
+            {engines.map((e: any) => (
               <button
                 key={e.id}
                 onClick={() => navigateToEngine(e.id)}
@@ -828,7 +828,7 @@ export function OverviewTab(props: OverviewTabProps) {
                 <p className="text-xs" style={{ color: isDark ? "#9ca3af" : "#6b7280" }}>No scans yet</p>
               </div>
             ) : (
-              scanHistory.map((run, i) => (
+              scanHistory.map((run: any, i: number) => (
                 <div
                   key={i}
                   className="group relative rounded-lg p-2.5 transition-all hover:opacity-80"
@@ -848,7 +848,7 @@ export function OverviewTab(props: OverviewTabProps) {
                       <div className="text-[10px] mt-0.5" style={{ color: isDark ? "#6b7280" : "#9ca3af" }}>{run.date}</div>
                     </div>
                     <button
-                      onClick={() => setScanHistory(prev => prev.filter((_, idx) => idx !== i))}
+                      onClick={() => setScanHistory((prev: any) => prev.filter((_: any, idx: number) => idx !== i))}
                       className="p-1.5 rounded hover:bg-gray-500/20 transition-colors"
                       style={{ color: isDark ? "#ffffff" : "#000000" }}
                     >

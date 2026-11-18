@@ -52,7 +52,7 @@ export function EnginesTab(props: EnginesTabProps) {
               </button>
             </div>
           ) : (
-            engines.map((engine) => (
+            engines.map((engine: any) => (
               <div
                 key={engine.id}
                 onClick={() => navigateToEngine(engine.id)}

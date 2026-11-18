@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { ChevronLeft, Download, Copy, Share2, UploadCloud, ChevronDown, ChevronUp, CheckCircle2, AlertTriangle, Sun, Moon, Scale } from "lucide-react";
+import { ChevronLeft, Download, Copy, Share2, UploadCloud, ChevronDown, ChevronUp, CheckCircle2, AlertTriangle, Sun, Moon, Scale, Sparkles, X } from "lucide-react";
 import { Button, Card, ProgressBar, Toast, CircularProgress } from "../components/ui";
 import { AnimatedScoreReveal } from "../components/shared/AnimatedScoreReveal";
 import { ComplianceRadar } from "../components/shared/ComplianceRadar";
 import { DiffRemediation } from "../components/shared/DiffRemediation";
 import { IndependentAssessorModal } from "../components/shared/IndependentAssessorModal";
+import { AiChatPanel } from "../components/ai/AiChatPanel";
 import { api } from "../lib/api";
 import appleStoreLogo from "../assets/logo/apple-store.png";
 import playStoreLogo from "../assets/logo/play-store.png";
@@ -68,6 +69,9 @@ interface ResultsPageProps {
         }>;
       };
     };
+    repoName?: string;
+    fileIssues?: Array<{ file?: string; path?: string; line: number; message: string; severity: string }>;
+    [key: string]: any;
   };
 }
 
@@ -149,6 +153,7 @@ export function ResultsPage({ onNavigate, scanData }: ResultsPageProps) {
   const [toast, setToast] = useState<{ message: string; type: "success" | "info" } | null>(null);
   const [lightMode, setLightMode] = useState(true);
   const [isAssessorModalOpen, setIsAssessorModalOpen] = useState(false);
+  const [isAiModalOpen, setIsAiModalOpen] = useState(false);
   const [fhirJson, setFhirJson] = useState<string | null>(null);
   const isDark = !lightMode;
   const domains = normalizeResultDomains(scanData);
@@ -274,6 +279,14 @@ export function ResultsPage({ onNavigate, scanData }: ResultsPageProps) {
             >
               <Scale size={13} />
               <span>Assessor Audit</span>
+            </button>
+            <button
+              onClick={() => setIsAiModalOpen(true)}
+              className="h-8 px-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+              title="Ask AI Assistant for remediation grounded in scan data and stats"
+            >
+              <Sparkles size={13} />
+              <span>AI Remediation</span>
             </button>
             <button
               onClick={() => setLightMode(m => !m)}
@@ -584,6 +597,52 @@ export function ResultsPage({ onNavigate, scanData }: ResultsPageProps) {
           scanData={scanData}
           isDark={isDark}
         />
+
+        {/* AI Scan Remediation & Stats Assistant Modal */}
+        {isAiModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+            <div className={`relative w-full max-w-4xl h-[85vh] rounded-2xl flex flex-col overflow-hidden shadow-2xl border ${isDark ? 'bg-[#121212] border-white/10' : 'bg-white border-neutral-200'}`}>
+              <div className={`flex items-center justify-between px-6 py-4 border-b ${isDark ? 'border-white/10 bg-[#1a1a1a]' : 'border-neutral-200 bg-neutral-50'}`}>
+                <div className="flex items-center gap-2">
+                  <Sparkles size={18} className="text-emerald-500" />
+                  <h3 className={`font-semibold text-sm ${isDark ? 'text-white' : 'text-neutral-900'}`}>AI Compliance & Remediation Assistant</h3>
+                  <span className={`text-xs px-2 py-0.5 rounded-full ${isDark ? 'bg-white/10 text-neutral-300' : 'bg-neutral-200 text-neutral-700'}`}>
+                    Grounded on Scan #{evaluationId ? evaluationId.slice(0, 8) : 'Current'}
+                  </span>
+                </div>
+                <button
+                  onClick={() => setIsAiModalOpen(false)}
+                  className={`p-1.5 rounded-lg transition-colors ${isDark ? 'hover:bg-white/10 text-neutral-400' : 'hover:bg-neutral-200 text-neutral-600'}`}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="flex-1 overflow-hidden">
+                <AiChatPanel
+                  compact={false}
+                  className="h-full border-none"
+                  placeholder="Ask about your scan results, domain scores, HIPAA findings, or how to fix issues..."
+                  initialContext={`The user is analyzing scan results for evaluation ${evaluationId || 'active'}. Overall score: ${scanData?.overallScore ?? 'N/A'}/100. Certification: ${scanData?.certificationLevel ?? 'unrated'}. Provide precise, code-level guidance grounded strictly in the scan findings and stats.`}
+                  repoName={evaluationId || 'evaluation-scan'}
+                  repoContext={scanData}
+                  issues={(scanData?.fileIssues || []).map((i: any) => ({
+                    file: i.file || i.path || 'unknown',
+                    line: i.line,
+                    message: i.message,
+                    severity: i.severity,
+                  }))}
+                  quickActions={[
+                    { label: 'Explain deductions', prompt: 'Explain the main deductions in my scan scores and which criteria failed.' },
+                    { label: 'Fix HIPAA gaps', prompt: 'What code or architecture changes are required to pass all failed HIPAA checks?' },
+                    { label: 'FHIR compliance', prompt: 'How can I improve my D1 FHIR R4 compliance and terminology bindings?' },
+                    { label: 'Remediation plan', prompt: 'Give me a prioritized, step-by-step remediation plan to reach Gold certification.' },
+                  ]}
+                  lightMode={lightMode}
+                />
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

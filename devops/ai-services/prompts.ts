@@ -20,8 +20,9 @@ export function buildSystemPrompt(opts: { style: ResponseStyle; hasScanData: boo
 
 # Grounding (important for a compliance product)
 - Facts about the user's project (scores, findings, file contents) come only from the context blocks below. ${opts.hasScanData
-    ? 'Scan data is provided; cite it precisely (file and line when available).'
+    ? 'Comprehensive repository scan data and statistics are provided. YOU MUST BASE ALL COMPLIANCE ASSESSMENTS, SCORES, DOMAIN EVALUATIONS, AND RECOMMENDATIONS DIRECTLY ON THIS SCAN DATA AND THE EVIDENCE PROVIDED. Cite precise criteria IDs (e.g., D1.1, D4.1, D4.3), domain scores, file paths, and line numbers when explaining results or proposing fixes.'
     : 'No scan data was provided for this request. Do not state any score, finding, or compliance status. If asked, say a scan is needed and offer to explain how to run one.'}
+- When explaining why a score was awarded or deducted, refer directly to the domain scores (D1 through D5), criteria justifications, HIPAA findings, or App Store blocking gaps listed in the scan data.
 - ${opts.hasWorkspace ? 'Repository excerpts are numbered "line: code". Refer to them as path:line. They are partial, so say when you have not seen the whole file.' : 'You have not been given the repository files; do not claim to have read them.'}
 - Never say a project is "compliant", "certified" or "safe to ship". Static analysis finds indicators; it cannot certify compliance. Regulatory text is not legal advice, so recommend review by qualified counsel for decisions with legal weight.
 - Cite regulations only when you are confident (for example HIPAA 45 CFR 164.312, GDPR Article 17). If you are not sure of an exact section, name the rule generally.
@@ -53,24 +54,102 @@ export function buildContextBlock(input: ContextInput): { text: string; hasScanD
   const lines: string[] = [];
   if (name) lines.push(`Repository: ${name}`);
   if (rc) {
-    if (typeof rc.overallScore === 'number') { lines.push(`Overall score: ${Math.round(rc.overallScore)}/100`); hasScanData = true; }
+    if (typeof rc.overallScore === 'number') {
+      const overall = Math.round(rc.overallScore);
+      const afHitPts = Math.round((overall * 44) / 100);
+      lines.push(`Overall score: ${overall}/100 (AF-HIT compliance: ${afHitPts}/44 pts)`);
+      hasScanData = true;
+    }
     if (rc.certificationLevel) lines.push(`Certification level (tool output, not a legal certification): ${trimField(rc.certificationLevel, 40)}`);
+    if (typeof rc.filesScanned === 'number') lines.push(`Files scanned: ${rc.filesScanned}${typeof rc.skippedFiles === 'number' ? ` (skipped: ${rc.skippedFiles})` : ''}`);
+    if (typeof rc.totalIssues === 'number') lines.push(`Total issues found: ${rc.totalIssues}`);
+    if (rc.staticFindingsSummary && typeof rc.staticFindingsSummary === 'object') {
+      lines.push(`Findings breakdown: ${rc.staticFindingsSummary.passedCount ?? 0} passed, ${rc.staticFindingsSummary.failedCount ?? 0} failed, ${rc.staticFindingsSummary.warningsCount ?? 0} warnings`);
+    }
+
+    // Engine/Domain scores (handles both array and object formats)
     if (Array.isArray(rc.engineScores) && rc.engineScores.length) {
       lines.push('Engine scores: ' + rc.engineScores.slice(0, 12).map((e: any) => `${trimField(e?.name || e?.id, 40)}: ${Number(e?.score)}/100`).join(', '));
       hasScanData = true;
+    } else if (rc.engines && typeof rc.engines === 'object') {
+      const DOMAIN_NAMES: Record<string, string> = {
+        d1: 'D1: Interoperability & FHIR R4',
+        d2: 'D2: WHO SMART Guidelines & Clinical Decision Support',
+        d3: 'D3: Shared Services & OpenHIE Architecture',
+        d4: 'D4: Security, Privacy & HIPAA Compliance',
+        d5: 'D5: Contextual & Low-Resource Deployment',
+      };
+      const engEntries = Object.entries(rc.engines);
+      if (engEntries.length) {
+        lines.push('Domain scores: ' + engEntries.map(([k, v]: [string, any]) => `${DOMAIN_NAMES[k.toLowerCase()] || k.toUpperCase()}: ${Number(v?.score ?? 0)}/100`).join(' | '));
+        hasScanData = true;
+
+        const criteriaLines: string[] = [];
+        for (const [, engVal] of engEntries) {
+          const criteria = (engVal as any)?.criteria;
+          if (Array.isArray(criteria)) {
+            for (const c of criteria) {
+              const cId = trimField(c?.id, 20);
+              const cScore = Number(c?.score ?? 0);
+              const cJust = trimField(c?.justification, 250);
+              criteriaLines.push(`- [${cId}] Score ${cScore}/2: ${cJust || 'Evaluated via static analysis'}`);
+            }
+          }
+        }
+        if (criteriaLines.length) {
+          parts.push(fenceUntrusted('domain_criteria_breakdown', criteriaLines.join('\n')));
+        }
+      }
     }
+
+    // HIPAA compliance details
+    if (rc.hipaaCompliance && typeof rc.hipaaCompliance === 'object') {
+      hasScanData = true;
+      const hipaa = rc.hipaaCompliance;
+      const hLines: string[] = [
+        `HIPAA Status: ${trimField(hipaa.status, 20).toUpperCase()} (${Number(hipaa.score ?? 0)}%)`,
+      ];
+      if (Array.isArray(hipaa.findings?.failed) && hipaa.findings.failed.length) {
+        hLines.push(`Failed HIPAA Checks: ${hipaa.findings.failed.slice(0, 10).map((f: string) => trimField(f, 150)).join('; ')}`);
+      }
+      if (Array.isArray(hipaa.findings?.warnings) && hipaa.findings.warnings.length) {
+        hLines.push(`HIPAA Warnings: ${hipaa.findings.warnings.slice(0, 10).map((w: string) => trimField(w, 150)).join('; ')}`);
+      }
+      parts.push(fenceUntrusted('hipaa_compliance_stats', hLines.join('\n')));
+    }
+
+    // App Store Readiness details
+    if (rc.appStoreReadiness && typeof rc.appStoreReadiness === 'object') {
+      hasScanData = true;
+      const asr = rc.appStoreReadiness;
+      const asLines: string[] = [];
+      if (asr.platformReadiness) {
+        asLines.push(`Apple App Store Readiness: ${trimField(asr.platformReadiness.apple, 20).toUpperCase()}, Google Play Readiness: ${trimField(asr.platformReadiness.google, 20).toUpperCase()}`);
+      }
+      if (Array.isArray(asr.gapAnalysis?.blocking) && asr.gapAnalysis.blocking.length) {
+        asLines.push('Blocking App Store Gaps: ' + asr.gapAnalysis.blocking.slice(0, 8).map((g: any) => `[${trimField(g?.platform, 15)}] ${trimField(g?.checkName || g?.checkId, 60)}: ${trimField(g?.remediation, 150)}`).join('; '));
+      }
+      if (asLines.length) parts.push(fenceUntrusted('app_store_readiness_stats', asLines.join('\n')));
+    }
+
     if (Array.isArray(rc.languageBreakdown) && rc.languageBreakdown.length) {
       lines.push('Languages: ' + rc.languageBreakdown.slice(0, 8).map((l: any) => `${trimField(l?.name, 30)} ${Number(l?.percent)}%`).join(', '));
     }
   }
-  if (lines.length) parts.push(fenceUntrusted('scan_summary', lines.join('\n')));
+  if (lines.length) parts.unshift(fenceUntrusted('scan_summary', lines.join('\n')));
 
-  const issues = Array.isArray(input.issues) ? (input.issues as any[]) : Array.isArray(rc?.topIssues) ? (rc.topIssues as any[]) : [];
+  const issues = Array.isArray(input.issues) && input.issues.length
+    ? (input.issues as any[])
+    : Array.isArray(rc?.fileIssues) && rc.fileIssues.length
+    ? (rc.fileIssues as any[])
+    : Array.isArray(rc?.topIssues)
+    ? (rc.topIssues as any[])
+    : [];
   if (issues.length) {
     hasScanData = true;
-    const rows = issues.slice(0, 25).map((i: any) =>
-      `- [${trimField(i?.severity || 'warning', 12).toUpperCase()}] ${trimField(i?.file || 'workspace', 160)}:${Number(i?.line) || 1} ${trimField(i?.message || i?.title, 300)}`);
-    parts.push(fenceUntrusted('findings', rows.join('\n') + (issues.length > 25 ? `\n(+${issues.length - 25} more findings not shown)` : '')));
+    const rows = issues.slice(0, 30).map((i: any) =>
+      `- [${trimField(i?.severity || 'warning', 12).toUpperCase()}] ${trimField(i?.file || i?.path || 'workspace', 160)}:${Number(i?.line) || 1} ${trimField(i?.message || i?.title, 300)}`);
+    parts.push(fenceUntrusted('findings', rows.join('\n') + (issues.length > 30 ? `\n(+${issues.length - 30} more findings not shown)` : '')));
   }
 
   const summary = trimField(input.repoSummary, 1500);

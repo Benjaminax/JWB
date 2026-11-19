@@ -15,10 +15,11 @@ type CodeEditorTabProps = Record<string, any> & {
   setWorkspaceFiles: Dispatch<SetStateAction<FileData[]>>;
   TECH_STACKS: Array<{ name: string; label: string }>;
   getTechStackConfig: (stackName: string) => { name: string; label: string };
+  completedScanData?: any;
 };
 
 export function CodeEditorTab(props: CodeEditorTabProps) {
-  const { activeFiles, activeRepoTechStacks, activeTerminalTab, aiAutoPrompt, applySuggestedCode, connectedRepo, currentProject, editorCode, executeCode, executionInput, executionIssues, executionOutput, executionStatus, getTechStackConfig, handleAiFixAll, handleMouseDownResizeTerminal, ideChatOpen, isDark, isExecutingCode, isScanning, lightMode, mapDetectedLanguageToStack, mobilePanels, normalizeStackName, openLanguageEditor, renderSidebarStackIcon, repoInputValue, revertActiveFile, runFullScan, saveActiveFile, selectFile, selectedFilePath, selectedLanguageFile, selectedRepo, selectedStack, setActiveTab, setActiveTerminalTab, setAiAutoPrompt, setEditorCode, setExecutionInput, setIdeChatOpen, setWorkspaceFiles, terminalHeight, terminalLogs, togglePanel, workspaceFiles, workspacePath, TECH_STACKS } = props;
+  const { activeFiles, activeRepoTechStacks, activeTerminalTab, aiAutoPrompt, applySuggestedCode, completedScanData, connectedRepo, currentProject, editorCode, executeCode, executionInput, executionIssues, executionOutput, executionStatus, getTechStackConfig, handleAiFixAll, handleMouseDownResizeTerminal, ideChatOpen, isDark, isExecutingCode, isScanning, lightMode, mapDetectedLanguageToStack, mobilePanels, normalizeStackName, openLanguageEditor, renderSidebarStackIcon, repoInputValue, revertActiveFile, runFullScan, saveActiveFile, selectFile, selectedFilePath, selectedLanguageFile, selectedRepo, selectedStack, setActiveTab, setActiveTerminalTab, setAiAutoPrompt, setEditorCode, setExecutionInput, setIdeChatOpen, setWorkspaceFiles, terminalHeight, terminalLogs, togglePanel, workspaceFiles, workspacePath, TECH_STACKS } = props;
   const [fileExplorerWidth, setFileExplorerWidth] = useState(256);
   const [issuePanelWidth, setIssuePanelWidth] = useState(320);
   const [issuePanelCollapsed, setIssuePanelCollapsed] = useState(false);
@@ -628,6 +629,7 @@ export function CodeEditorTab(props: CodeEditorTabProps) {
                     initialContext={`The user is looking at a ${file?.language} file at ${file?.path}. Issues in this file: ${[...(file?.issues ?? [])].map((i: any) => `Line ${i.line}: ${i.message}`).join('; ') || 'none'}. Help explain errors and suggest fixes.`}
                     workspacePath={workspacePath}
                     repoName={connectedRepo}
+                    repoContext={completedScanData?.raw || completedScanData?.scan || null}
                     persistenceKey={`dashboard-ide-${connectedRepo || "none"}-${file?.path || "nofile"}`}
                     issues={workspaceFiles.flatMap(f => (f.issues || []).map((iss: any) => ({ file: f.path, line: iss.line || 1, message: iss.message, severity: iss.severity || 'warning' })))}
                     quickActions={[
@@ -779,6 +781,7 @@ export function CodeEditorTab(props: CodeEditorTabProps) {
                     initialContext={`The user is looking at a ${file?.language} file at ${file?.path}. Issues in this file: ${[...(file?.issues ?? [])].map((i: any) => `Line ${i.line}: ${i.message}`).join('; ') || 'none'}. Help explain errors and suggest fixes.`}
                     workspacePath={workspacePath}
                     repoName={connectedRepo}
+                    repoContext={completedScanData?.raw || completedScanData?.scan || null}
                     persistenceKey={`dashboard-ide-${connectedRepo || "none"}-${file?.path || "nofile"}`}
                     issues={workspaceFiles.flatMap(f => (f.issues || []).map((iss: any) => ({ file: f.path, line: iss.line || 1, message: iss.message, severity: iss.severity || 'warning' })))}
                     quickActions={[

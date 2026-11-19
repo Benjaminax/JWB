@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
-import { X, CheckCircle2, AlertTriangle, ShieldCheck, Scale, Award, FileText, Send, RefreshCw } from "lucide-react";
-import { Button, Card, Toast } from "../ui";
+import { X, CheckCircle2, AlertTriangle, ShieldCheck, Scale, Award, FileText, Send } from "lucide-react";
+import { Button, Toast } from "../ui";
 import { api } from "../../lib/api";
 
 interface CriterionReviewState {
@@ -486,7 +486,7 @@ export const IndependentAssessorModal: React.FC<IndependentAssessorModalProps> =
               Cancel
             </Button>
             <Button
-              variant="outline"
+              variant="secondary"
               onClick={() => handleSubmit("submitted")}
               disabled={isSubmitting}
               className="flex items-center gap-1.5"
@@ -494,7 +494,7 @@ export const IndependentAssessorModal: React.FC<IndependentAssessorModalProps> =
               <Send size={14} /> Submit Audit Review
             </Button>
             <Button
-              variant="default"
+              variant="primary"
               onClick={() => handleSubmit("verified")}
               disabled={isSubmitting}
               className="bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5"

@@ -117,7 +117,7 @@ export const api = {
     return response.json();
   },
 
-  post: async (endpoint: string, body?: any, options?: RequestInit) => {
+  post: async <T = any>(endpoint: string, body?: any, options?: RequestInit): Promise<T> => {
     const response: any = await fetchWithRefresh(`${API_URL}${endpoint}`, {
       method: 'POST',
       body: body ? JSON.stringify(body) : undefined,
@@ -132,7 +132,7 @@ export const api = {
     return response.json();
   },
   
-  get: async (endpoint: string, options?: RequestInit) => {
+  get: async <T = any>(endpoint: string, options?: RequestInit): Promise<T> => {
     const response: any = await fetchWithRefresh(`${API_URL}${endpoint}`, {
       method: 'GET',
       ...options

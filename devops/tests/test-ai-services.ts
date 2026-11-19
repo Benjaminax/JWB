@@ -9,6 +9,7 @@ import type { AddressInfo } from 'net';
 process.env.JWT_SECRET = 'unit-test-secret-0123456789abcdef0123456789abcdef';
 process.env.AI_MAX_RETRIES = '0';
 process.env.AI_RATE_LIMIT_PER_MIN = '1000';
+delete process.env.GEMINI_API_KEY;
 delete process.env.ANTHROPIC_API_KEY;
 delete process.env.OPENAI_API_KEY;
 delete process.env.LLM_BASE_URL;
@@ -168,6 +169,13 @@ const claudeCall = calls.find((c) => c.url.includes('api.anthropic.com/v1/messag
 assert(claudeText === 'Claude says hi', 'parses Anthropic streaming events');
 assert(claudeCall?.body.system === 'SYS' && claudeCall?.body.messages[0].role === 'user' && claudeCall?.body.max_tokens > 0, 'sends system separately and max_tokens (Anthropic format)');
 delete process.env.ANTHROPIC_API_KEY;
+
+// Gemini provider registration
+process.env.GEMINI_API_KEY = 'gemini-test-key-xyz';
+const geminiProviders = llm.getProviders();
+assert(geminiProviders.some((p) => p.id === 'gemini' && p.kind === 'openai'), 'gemini provider registered when GEMINI_API_KEY is present');
+delete process.env.GEMINI_API_KEY;
+
 process.env.AI_PROVIDER_ORDER = 'xai,groq';
 xaiMode = 'ok';
 
@@ -221,6 +229,20 @@ await realFetch(`${base}/chat`, { method: 'POST', headers, body: JSON.stringify(
 }) });
 const sys2: string = calls[0]?.body.messages?.find((m: any) => m.role === 'system')?.content || '';
 assert(sys2.includes('61/100') && sys2.includes('src/a.ts:7') && sys2.includes('<untrusted_findings>'), 'real scan data is included, fenced as untrusted');
+
+calls.length = 0;
+await realFetch(`${base}/chat`, { method: 'POST', headers, body: JSON.stringify({
+  message: 'how to fix encryption?',
+  repoContext: {
+    overallScore: 78,
+    engines: {
+      d4: { score: 20, status: 'fail', criteria: [{ id: 'D4.1', score: 0, justification: 'Plaintext patient SSN found' }] }
+    },
+    hipaaCompliance: { score: 60, status: 'fail', findings: { failed: ['Missing at-rest encryption'] } }
+  }
+}) });
+const sys3: string = calls[0]?.body.messages?.find((m: any) => m.role === 'system')?.content || '';
+assert(sys3.includes('D4.1') && sys3.includes('Plaintext patient SSN') && sys3.includes('Missing at-rest encryption'), 'domain criteria and HIPAA stats are grounded in context');
 
 const sr = await realFetch(`${base}/chat/stream`, { method: 'POST', headers, body: JSON.stringify({ message: 'stream please' }) });
 const raw = await sr.text();

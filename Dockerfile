@@ -29,9 +29,10 @@ ENV NODE_ENV=production \
     PORT=3001 \
     LOG_FORMAT=json
 
-# git: required to clone repositories for scanning. tini: correct signal handling / zombie reaping.
+# git: required to clone repositories for scanning. tini: correct signal handling / zombie reaping. curl: Bearer CLI setup.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends git ca-certificates tini \
+ && apt-get install -y --no-install-recommends git ca-certificates tini curl tar \
+ && curl -sfL https://raw.githubusercontent.com/Bearer/bearer/main/contrib/install.sh | sh -s -- -b /usr/local/bin \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=deps /app/node_modules ./node_modules

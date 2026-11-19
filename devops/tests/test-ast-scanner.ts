@@ -7,6 +7,7 @@ import { runSharedServicesEngine } from '../../backend/scanner/engines/sharedSer
 import { runAfricaReadinessEngine } from '../../backend/scanner/engines/africaReadinessEngine.js';
 import { runFhirTerminologyEngine } from '../../backend/scanner/engines/fhirTerminologyEngine.js';
 import { runHipaaComplianceEngine } from '../../backend/scanner/engines/hipaaComplianceEngine.js';
+import { runBearerEngine } from '../../backend/scanner/engines/bearerEngine.js';
 import type { WalkedFile } from '../../backend/scanner/fileWalker.js';
 
 console.log('====================================================');
@@ -269,6 +270,39 @@ const questionnaireGuidelineScore = runWhoSmartEngine([questionnaireOnlyFile]).c
 assert(questionnaireGuidelineScore === 0, 'D2.2 does not treat a generic Questionnaire as a guideline artifact');
 const genericQueueSmsScore = runAfricaReadinessEngine([genericQueueFile]).criteria?.find((criterion) => criterion.id === 'D5.2')?.score;
 assert(genericQueueSmsScore === 0, 'D5.2 does not treat generic messaging infrastructure as USSD/SMS fallback');
+
+// ── 6. Testing Bearer HIPAA & Privacy Data-Flow Scanner ───────────────────────
+console.log('\n6. Testing Bearer HIPAA Data-Flow & Privacy Analysis:');
+const bearerCleanResult = await runBearerEngine('/mock/clean', mockFiles);
+assert(bearerCleanResult.engineId === 'bearer', 'Bearer engine returns canonical engineId "bearer"');
+assert(bearerCleanResult.rawScore >= 70, 'Bearer engine scores clean codebase >= 70');
+
+const phiLoggerLeakFile = makeNegativeControlFile('src/leak.ts', `
+  export function logPatient(patient: { ssn: string; name: string }) {
+    console.log("Processing patient:", patient.ssn);
+    logger.info("Patient data:", patient);
+  }
+`);
+const bearerLeakResult = await runBearerEngine('/mock/leak', [phiLoggerLeakFile]);
+assert(bearerLeakResult.findings.failed.length > 0, 'Bearer flags PHI flowing into unencrypted log sinks');
+assert(bearerLeakResult.evidence.some(e => e.note.includes('HIPAA §164.312(b)')), 'Bearer evidence cites HIPAA §164.312(b) for log leaks');
+
+const phiAnalyticsLeakFile = makeNegativeControlFile('src/telemetry.ts', `
+  import analytics from 'analytics';
+  export function trackDiagnosis(patientId: string, diagnosis: string) {
+    analytics.track("patient_diagnosis", { patientId, diagnosis });
+  }
+`);
+const bearerAnalyticsResult = await runBearerEngine('/mock/analytics', [phiAnalyticsLeakFile]);
+assert(bearerAnalyticsResult.findings.failed.some(f => f.includes('analytics/telemetry')), 'Bearer flags PHI sent to third-party analytics sinks');
+
+const hardcodedSecretFile = makeNegativeControlFile('src/config.ts', `
+  export const config = {
+    apiKey: "AIzaSyD-untrusted-secret-key-12345678",
+  };
+`);
+const bearerSecretResult = await runBearerEngine('/mock/secret', [hardcodedSecretFile]);
+assert(bearerSecretResult.findings.failed.some(f => f.includes('hardcoded secret')), 'Bearer flags hardcoded credentials');
 
 console.log('\n====================================================');
 console.log(`  ALL TESTS COMPLETED: ${passedTests} / ${totalTests} PASSED`);

@@ -11,6 +11,7 @@ import { runHipaaComplianceEngine } from './engines/hipaaComplianceEngine.js';
 import { runOsvEngine } from './engines/osvEngine.js';
 import { runOpenFdaEngine } from './engines/openFdaEngine.js';
 import { runFhirTerminologyEngine } from './engines/fhirTerminologyEngine.js';
+import { runBearerEngine } from './engines/bearerEngine.js';
 import { runAIDeepScan, ScanScores } from '../../devops/ai-services/aiAnalyzer.js';
 import { logger } from '../utils/logger.js';
 
@@ -85,11 +86,12 @@ export async function runFullCodeScan(opts: ScanOptions): Promise<ScanResult> {
     const appStoreRaw = runAppStoreEngine(walkResult.files);
     const govRaw = runGovernanceEngine(walkResult.files);
     const hipaaRaw = runHipaaComplianceEngine(walkResult.files);
-    // H3 Fix: Execute async OSV and OpenFDA engines concurrently via Promise.all
+    // H3 Fix: Execute async OSV, OpenFDA, and Bearer engines concurrently via Promise.all
     // instead of awaiting them sequentially, preventing a 2-4x performance bottleneck.
-    const [osvRaw, openFdaRaw] = await Promise.all([
+    const [osvRaw, openFdaRaw, bearerRaw] = await Promise.all([
       runOsvEngine(walkResult.files),
       runOpenFdaEngine(walkResult.files),
+      runBearerEngine(clonerResult.repoPath, walkResult.files),
     ]);
     const fhirTermRaw = runFhirTerminologyEngine(walkResult.files);
 
@@ -105,10 +107,11 @@ export async function runFullCodeScan(opts: ScanOptions): Promise<ScanResult> {
       osv: osvRaw,
       openfda: openFdaRaw,
       fhirTerminology: fhirTermRaw,
+      bearer: bearerRaw,
     };
 
     // Normalize engine keys to the canonical set and provide robust defaults when engines are missing
-    const CANONICAL_ENGINES = ['d1', 'd2', 'd3', 'd4', 'd5', 'appstore', 'hipaaCompliance', 'osv', 'openfda', 'fhirTerminology'];
+    const CANONICAL_ENGINES = ['d1', 'd2', 'd3', 'd4', 'd5', 'appstore', 'hipaaCompliance', 'osv', 'openfda', 'fhirTerminology', 'bearer'];
     const normalizedResults: Record<string, EngineRawResult | AppStoreEngineResult> = {} as any;
 
     function makeEmptyEngine(engineId: string): EngineRawResult {

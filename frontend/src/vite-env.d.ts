@@ -13,3 +13,8 @@ declare module "*.css" {
   export default content;
 }
 
+declare module "canvas-confetti" {
+  const confetti: any;
+  export default confetti;
+}
+

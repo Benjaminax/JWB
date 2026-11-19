@@ -56,8 +56,12 @@ Frontend: `VITE_API_URL`.
 
 **Security of scanning.** The scanner clones untrusted repositories. The compose file runs the backend non-root, read-only, with all capabilities dropped and CPU/memory limits. Keep those on any other platform and restrict outbound network to GitHub where possible.
 
+**Bearer HIPAA & Privacy Analysis.** The scanner integrates with Bearer (`https://github.com/Bearer/bearer`) for static data-flow analysis to detect PHI leaks to loggers, third-party analytics/telemetry sinks, and unencrypted web storage.
+- In Docker, Bearer is pre-installed automatically during the container build.
+- On host systems, if `bearer` CLI is installed in PATH (or specified via `BEARER_PATH`), it is invoked safely via `execFile`. If not present, the scanner seamlessly falls back to the built-in native AST HIPAA data-flow engine with zero downtime or missing checks.
+
 ## AI assistant
-Set at least one provider key in `backend/.env` (see the AI section of `.env.example`): `ANTHROPIC_API_KEY`, `XAI_API_KEY` (Grok), `OPENAI_API_KEY`, `GROQ_API_KEY`, or any OpenAI-compatible server via `LLM_BASE_URL` + `LLM_MODEL`. Providers are tried in `AI_PROVIDER_ORDER`; if one fails, the next answers. Model names are env vars, so check they exist on your account.
+Set at least one provider key in `backend/.env` (see the AI section of `.env.example`): `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `XAI_API_KEY` (Grok), `OPENAI_API_KEY`, `GROQ_API_KEY`, or any OpenAI-compatible server via `LLM_BASE_URL` + `LLM_MODEL`. Providers are tried in `AI_PROVIDER_ORDER`; if one fails, the next answers. Model names are env vars, so check they exist on your account.
 - `GET /api/ai/status` (logged in) lists configured providers and whether each is healthy.
 - All AI routes require login (`AI_REQUIRE_AUTH`). Per-user rate limit `AI_RATE_LIMIT_PER_MIN`, concurrency `AI_MAX_CONCURRENT`.
 - Behind nginx, proxy `/api/ai/chat/stream` with buffering off (`proxy_buffering off;`); the API also sends `X-Accel-Buffering: no`.

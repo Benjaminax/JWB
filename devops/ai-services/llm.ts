@@ -71,10 +71,19 @@ const num = (name: string, fallback: number, allowZero = false) => {
 
 // ── Provider registry ───────────────────────────────────────────────────────
 
-const DEFAULT_ORDER = ['anthropic', 'openai', 'xai', 'custom', 'groq', 'huggingface'];
+const DEFAULT_ORDER = ['gemini', 'anthropic', 'openai', 'xai', 'custom', 'groq', 'huggingface'];
 
 export function getProviders(): Provider[] {
   const all: Record<string, Provider[]> = {};
+
+  const geminiKey = env('GEMINI_API_KEY');
+  if (geminiKey) {
+    all.gemini = [{
+      id: 'gemini', kind: 'openai', apiKey: geminiKey,
+      baseUrl: env('GEMINI_BASE_URL') || 'https://generativelanguage.googleapis.com/v1beta/openai',
+      model: env('GEMINI_MODEL') || 'gemini-3.5-flash-lite',
+    }];
+  }
 
   const anthropicKey = env('ANTHROPIC_API_KEY');
   if (anthropicKey) {
@@ -114,9 +123,9 @@ export function getProviders(): Provider[] {
 
   const groqKey = env('GROQ_API_KEY');
   if (groqKey) {
-    const models = [env('GROQ_MODEL') || 'llama-3.3-70b-versatile'];
-    // Optional comma-separated fallbacks, e.g. GROQ_FALLBACK_MODELS=llama-3.1-8b-instant
-    const fallbacks = (env('GROQ_FALLBACK_MODELS') || 'llama-3.1-8b-instant').split(',').map((s) => s.trim()).filter(Boolean);
+    const models = [env('GROQ_MODEL') || 'openai/gpt-oss-120b'];
+    // Optional comma-separated fallbacks, e.g. GROQ_FALLBACK_MODELS=openai/gpt-oss-20b
+    const fallbacks = (env('GROQ_FALLBACK_MODELS') || 'openai/gpt-oss-20b').split(',').map((s) => s.trim()).filter(Boolean);
     for (const m of fallbacks) if (!models.includes(m)) models.push(m);
     all.groq = models.map((model) => ({
       id: 'groq', kind: 'openai' as const, apiKey: groqKey,

@@ -78,10 +78,10 @@
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
     "lucide-react": "0.487.0",
-    "mongoose": "^9.7.1",
+    "mongoose": "^9.12.2",
     "motion": "^12.23.24",
     "next-themes": "0.4.6",
-    "nodemailer": "^10.0.12",
+    "nodemailer": "^10.6.0",
     "react": "18.3.1",
     "react-day-picker": "8.10.1",
     "react-dnd": "16.0.1",
@@ -103,7 +103,7 @@
     "vaul": "1.1.2",
     "web-push": "^3.6.7",
     "ws": "^8.21.0",
-    "zod": "^4.4.3"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@rollup/wasm-node": "^4.62.2",
@@ -131,7 +131,10 @@
   "overrides": {
     "react-router": "^7.18.3",
     "vite": "^6.4.3",
-    "dompurify": "^3.4.16",
-    "@grpc/grpc-js": "^1.14.5"
+    "dompurify": "^3.4.18",
+    "@grpc/grpc-js": "^1.14.5",
+    "body-parser": "^2.4.0",
+    "re2js": "^2.10.0",
+    "ip-address": "^10.7.6"
   }
 }

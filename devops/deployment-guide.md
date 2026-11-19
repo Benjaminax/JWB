@@ -90,5 +90,44 @@ Roll back an API deploy with `fly releases` then `fly deploy --image <previous i
 - `POST /api/agents/fhir-validate` `{ "workspacePath": "<scan folder>" }` or `{ "resource": {...} }` validates FHIR R4 resources found in a scanned repo. Set `HAPI_FHIR_BASE_URL` (and `engine: "hapi"`) to also use a HAPI server.
 - The probe refuses private, loopback and cloud-metadata addresses (SSRF protection, checked again at connect time and on every redirect). Only probe systems you are allowed to test.
 
+## Developer Workflow & GitHub Actions PR Bot
+JWB CORE provides seamless CI/CD compliance scanning for health apps with two integration paths:
+
+### 1. Built-in PR Bot (`.github/workflows/jwb-compliance.yml`)
+Runs directly on pull requests inside this repository (or any fork):
+- Triggers on pull requests targeting `main` or `develop`.
+- Runs `npx tsx backend/cli.ts .` against the workspace.
+- Posts a detailed Markdown compliance report directly as a PR comment with domain breakdown (D1–D5), HIPAA findings, App Store readiness, and top file issues.
+- Enforces compliance gate: blocks merge if certification level is `Fail`.
+- Gives reviewers a direct choice: click **"View Full Report"** to open interactive visualizations in the JWB Dashboard, or click **"Setup Auto-Scan"** to copy the workflow into other repos.
+
+### 2. Reusable Composite Action (`jwb-action/action.yml`)
+External health repositories can integrate JWB scanning with 3 lines of YAML in their own `.github/workflows/compliance.yml`:
+```yaml
+name: Healthcare Compliance
+on: [pull_request]
+jobs:
+  jwb-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan with JWB CORE
+        uses: Benjaminax/JWB/jwb-action@main
+        with:
+          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
+          dashboard-url: 'https://jwb-core.app'
+```
+
+### CLI Runner (`backend/cli.ts`)
+Run scans locally or in bespoke CI runners:
+```bash
+# Scan current repository
+npx tsx backend/cli.ts .
+
+# Scan remote GitHub repo
+npx tsx backend/cli.ts https://github.com/owner/repo --token ghp_xxxx --dashboard-url https://jwb-core.app
+```
+Exit codes: `0` = Pass (Gold/Silver/Bronze), `1` = Fail (Fail certification), `2` = Error (invalid args/crash).
+
 ## Rollback
 Images are tagged by branch, git SHA and version tag. Roll back by redeploying the previous SHA tag. Database changes are not automatically reversible; restore from a backup if a deploy migrated data.

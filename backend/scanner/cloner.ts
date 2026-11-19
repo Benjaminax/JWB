@@ -188,6 +188,14 @@ async function buildGitEnvWithAuth(token: string): Promise<{
   return { env, cleanup };
 }
 
+const SKIP_SIZE_DIRS = new Set([
+  'node_modules', '.git', 'dist', 'build', 'out',
+  '.next', '.nuxt', '.svelte-kit', '.vite',
+  'vendor', 'bower_components', '__pycache__', '.pytest_cache',
+  'target', 'bin', 'obj', '.gradle', 'coverage',
+  '.nyc_output', '.cache', 'tmp', 'temp', 'logs',
+]);
+
 /**
  * Get the size of a directory in MB.
  */
@@ -195,6 +203,7 @@ async function getDirSizeMb(dirPath: string): Promise<number> {
   let total = 0;
   const entries = await fs.readdir(dirPath, { withFileTypes: true }).catch(() => []);
   for (const entry of entries) {
+    if (entry.isDirectory() && SKIP_SIZE_DIRS.has(entry.name)) continue;
     const full = path.join(dirPath, entry.name);
     if (entry.isDirectory()) {
       total += await getDirSizeMb(full);

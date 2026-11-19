@@ -9,6 +9,7 @@ JWB CORE is a web-based static analysis and readiness platform for digital healt
 - **Repository analysis:** Scan GitHub repositories and surface findings with file-level evidence.
 - **Health-specific criteria:** Evaluate FHIR and interoperability, WHO SMART Guidelines, shared services, security and privacy, and Africa operational readiness.
 - **Additional readiness checks:** Review HIPAA and app-store readiness indicators.
+- **CI/CD & Developer Workflow:** GitHub Action PR Bot automatically evaluates pull requests, enforces compliance gates, and posts interactive reports with one-click links to the dashboard.
 - **Scores and reports:** Explore criterion-level results, scan history, PDF reports, and FHIR QuestionnaireResponse output.
 - **Build and review workflows:** Organize compliance and screenshot QA tasks in the dashboard.
 - **Optional integrations:** Connect OAuth, email, Redis, AI explanation services, or Firebase Test Lab when needed.

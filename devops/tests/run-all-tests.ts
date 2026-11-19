@@ -56,6 +56,9 @@ async function main() {
     // 7. Independent Assessor Reviews & Inter-Rater Reliability
     await runScript('./test-assessment-reviews.ts');
 
+    // 8. CLI Runner & GitHub Actions PR Bot Integration
+    await runScript('./test-cli.ts');
+
     console.log('\n================================================================');
     console.log('  ALL TEST SUITES PASSED SUCCESSFULLY (100% GREEN)');
     console.log('================================================================\n');

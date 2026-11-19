@@ -1,0 +1,127 @@
+# JWB CORE — Healthcare Compliance Scan
+# Triggered automatically on every pull request.
+# Posts a full compliance report as a PR comment with two clear next-step options:
+#   1. "Open in JWB Dashboard" — interactive full report
+#   2. "Set Up Auto-Scan"      — this workflow, for other repos
+
+name: 🏥 JWB Healthcare Compliance Scan
+
+on:
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+    inputs:
+      repo_url:
+        description: 'GitHub repository URL to scan (leave blank to scan this repo)'
+        required: false
+        default: ''
+      dashboard_url:
+        description: 'JWB Dashboard URL for the "View Report" link in the comment'
+        required: false
+        default: 'https://jwb-core.app'
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  compliance-scan:
+    name: Healthcare Compliance Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      # ── 1. Checkout ───────────────────────────────────────────────────────
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # full history for accurate file-level blame
+
+      # ── 2. Node.js setup ─────────────────────────────────────────────────
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: 'npm'
+
+      # ── 3. Install dependencies ───────────────────────────────────────────
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      # ── 4. Run JWB CORE scanner ───────────────────────────────────────────
+      - name: Run JWB CORE Scanner
+        id: jwb
+        env:
+          # AI engine keys — add these as GitHub Secrets in:
+          # Settings → Secrets and variables → Actions
+          GEMINI_API_KEY:  ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY:    ${{ secrets.GROQ_API_KEY }}
+          GEMINI_MODEL:    'gemini-3.5-flash-lite'
+          GROQ_MODEL:      'openai/gpt-oss-120b'
+          # In CI we always run as development to allow local path scans
+          NODE_ENV: development
+          # Optional: save scan results to your DB
+          MONGODB_URI:     ${{ secrets.MONGODB_URI }}
+          # Optional: GitHub token for private repo scans (auto-provided)
+          GITHUB_TOKEN:    ${{ secrets.GITHUB_TOKEN }}
+          # Dashboard URL for "View Report" links in the PR comment
+          JWB_DASHBOARD_URL: ${{ github.event.inputs.dashboard_url || 'https://jwb-core.app' }}
+          # Cleanup cloned repos after scan (save disk space in CI)
+          SCAN_CLEANUP: 'true'
+        run: |
+          TARGET="${{ github.event.inputs.repo_url || '.' }}"
+          npx tsx backend/cli.ts "$TARGET" >> "$GITHUB_OUTPUT"
+        continue-on-error: true  # collect report even on fail cert; exit code is in outcome
+
+      # ── 5. Post PR comment with the full report ───────────────────────────
+      - name: Post compliance report as PR comment
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const report = `${{ steps.jwb.outputs.report }}`;
+            const score  = `${{ steps.jwb.outputs.overall_score }}`;
+            const cert   = `${{ steps.jwb.outputs.certification }}`;
+            const issues = `${{ steps.jwb.outputs.total_issues }}`;
+
+            if (!report || report.trim() === '') {
+              core.warning('JWB scanner produced no report output — skipping PR comment.');
+              return;
+            }
+
+            // Find and update an existing JWB comment instead of spamming
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo:  context.repo.repo,
+              issue_number: context.issue.number,
+            });
+
+            const existing = comments.find(c =>
+              c.user?.type === 'Bot' &&
+              c.body?.includes('JWB CORE — Healthcare Compliance Scan')
+            );
+
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner:      context.repo.owner,
+                repo:       context.repo.repo,
+                comment_id: existing.id,
+                body:       report,
+              });
+              core.info(`Updated existing JWB comment #${existing.id}`);
+            } else {
+              await github.rest.issues.createComment({
+                owner:        context.repo.owner,
+                repo:         context.repo.repo,
+                issue_number: context.issue.number,
+                body:         report,
+              });
+              core.info('Posted new JWB compliance comment');
+            }
+
+      # ── 6. Fail the check if certification level is Fail ─────────────────
+      - name: Enforce compliance gate
+        if: steps.jwb.outputs.certification == 'Fail'
+        run: |
+          echo "::error title=JWB Compliance Gate::Certification level is FAIL (score: ${{ steps.jwb.outputs.overall_score }}/44, issues: ${{ steps.jwb.outputs.total_issues }}). Fix critical issues before merging."
+          exit 1

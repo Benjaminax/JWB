@@ -1,0 +1,160 @@
+# JWB CORE — Reusable GitHub Action
+# ────────────────────────────────────────────────────────────────────────────
+# External health-app repos can add JWB compliance scanning in 3 lines:
+#
+#   - name: JWB Healthcare Compliance
+#     uses: Benjaminax/JWB/jwb-action@main
+#     with:
+#       gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
+#
+# Outputs are:
+#   score          — overall score (0–44)
+#   certification  — Gold | Silver | Bronze | Fail
+#   report         — full Markdown compliance report
+# ────────────────────────────────────────────────────────────────────────────
+
+name: 'JWB CORE Healthcare Compliance'
+description: >
+  Scan your health app for HIPAA, FHIR R4, WHO SMART Guidelines,
+  and App Store compliance. Posts a detailed Markdown report with
+  one-click links to the JWB Dashboard or auto-scan setup guide.
+author: 'Benjamin Acheampong <benjaminax@jwb-core.app>'
+branding:
+  icon: 'shield'
+  color: 'green'
+
+inputs:
+  repo-path:
+    description: 'Path to the repository to scan (relative to workspace root). Defaults to the current repo.'
+    required: false
+    default: '.'
+
+  gemini-api-key:
+    description: 'Gemini API key for AI-powered remediation suggestions (optional — scanner still runs without it).'
+    required: false
+    default: ''
+
+  groq-api-key:
+    description: 'Groq API key — used as failover AI provider (optional).'
+    required: false
+    default: ''
+
+  dashboard-url:
+    description: 'URL of your JWB Dashboard instance. Used for "View Full Report" links in comments.'
+    required: false
+    default: 'https://jwb-core.app'
+
+  fail-on-fail-cert:
+    description: 'Set to "false" to skip the compliance gate and allow PRs to merge even with a Fail certification.'
+    required: false
+    default: 'true'
+
+  post-pr-comment:
+    description: 'Set to "false" to suppress the automatic PR comment (useful when calling from a matrix job).'
+    required: false
+    default: 'true'
+
+outputs:
+  score:
+    description: 'Overall compliance score (0–44)'
+    value: ${{ steps.scan.outputs.overall_score }}
+
+  certification:
+    description: 'Certification level: Gold | Silver | Bronze | Fail'
+    value: ${{ steps.scan.outputs.certification }}
+
+  report:
+    description: 'Full Markdown compliance report (safe to embed in a PR comment)'
+    value: ${{ steps.scan.outputs.report }}
+
+  total-issues:
+    description: 'Total number of compliance issues found'
+    value: ${{ steps.scan.outputs.total_issues }}
+
+runs:
+  using: 'composite'
+  steps:
+    # ── Checkout JWB scanner source ─────────────────────────────────────────
+    - name: Checkout JWB CORE scanner
+      uses: actions/checkout@v4
+      with:
+        repository: Benjaminax/JWB
+        path: .jwb-scanner
+        # Always pull from the stable main branch
+        ref: main
+
+    # ── Setup Node 22 ───────────────────────────────────────────────────────
+    - name: Setup Node.js 22 (JWB)
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22.x'
+
+    # ── Install JWB dependencies ────────────────────────────────────────────
+    - name: Install JWB dependencies
+      shell: bash
+      run: |
+        cd .jwb-scanner
+        npm ci --no-audit --no-fund
+
+    # ── Run the scanner ─────────────────────────────────────────────────────
+    - name: Run JWB CORE Scanner
+      id: scan
+      shell: bash
+      env:
+        GEMINI_API_KEY:    ${{ inputs.gemini-api-key }}
+        GROQ_API_KEY:      ${{ inputs.groq-api-key }}
+        GEMINI_MODEL:      'gemini-3.5-flash-lite'
+        GROQ_MODEL:        'openai/gpt-oss-120b'
+        NODE_ENV:          'development'
+        JWB_DASHBOARD_URL: ${{ inputs.dashboard-url }}
+        SCAN_CLEANUP:      'true'
+      run: |
+        REPO_PATH="${{ inputs.repo-path }}"
+        # Resolve relative path to absolute (the scanner is in .jwb-scanner)
+        ABS_REPO=$(realpath "$REPO_PATH")
+        cd .jwb-scanner
+        npx tsx backend/cli.ts "$ABS_REPO" >> "$GITHUB_OUTPUT"
+
+    # ── Post PR comment ─────────────────────────────────────────────────────
+    - name: Post compliance report as PR comment
+      if: github.event_name == 'pull_request' && inputs.post-pr-comment == 'true'
+      uses: actions/github-script@v7
+      with:
+        script: |
+          const report = `${{ steps.scan.outputs.report }}`;
+          if (!report || report.trim() === '') {
+            core.warning('No JWB report output — skipping PR comment.');
+            return;
+          }
+
+          const { data: comments } = await github.rest.issues.listComments({
+            owner: context.repo.owner,
+            repo:  context.repo.repo,
+            issue_number: context.issue.number,
+          });
+
+          const existing = comments.find(c =>
+            c.user?.type === 'Bot' &&
+            c.body?.includes('JWB CORE — Healthcare Compliance Scan')
+          );
+
+          const body = report;
+          if (existing) {
+            await github.rest.issues.updateComment({
+              owner: context.repo.owner, repo: context.repo.repo,
+              comment_id: existing.id, body,
+            });
+          } else {
+            await github.rest.issues.createComment({
+              owner: context.repo.owner, repo: context.repo.repo,
+              issue_number: context.issue.number, body,
+            });
+          }
+
+    # ── Compliance gate ─────────────────────────────────────────────────────
+    - name: Enforce compliance gate
+      if: inputs.fail-on-fail-cert == 'true' && steps.scan.outputs.certification == 'Fail'
+      shell: bash
+      run: |
+        echo "::error title=JWB Compliance Gate::Certification is FAIL. Fix critical issues before merging."
+        exit 1

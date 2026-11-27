@@ -97,24 +97,24 @@ function buildMarkdownReport(result: ScanResult, dashboardUrl: string): string {
   const ts = new Date().toUTCString();
   const { overallScore, certificationLevel, fileIssues, filesScanned, totalIssues, repoName } = result;
 
-  // ── Overall header ────────────────────────────────────────────────────────
+    // ── Overall header ────────────────────────────────────────────────────────
   const lines: string[] = [
-    '## 🏥 JWB CORE — Healthcare Compliance Scan',
+    '## 🏥 JWB CORE — Digital Health Static Readiness Report',
     '',
     `> **Repository:** \`${repoName}\`  ·  **Scanned:** ${ts}  ·  **Files:** ${filesScanned}  ·  **Issues:** ${totalIssues}`,
     '',
-    `### Overall Compliance Score: ${overallScore}% — ${certBadge(certificationLevel)}`,
+    `### Overall Readiness Indicator: ${overallScore}% — ${certBadge(certificationLevel)}`,
     '',
   ];
 
-  // ── Certification description ─────────────────────────────────────────────
+  // ── Readiness band description ────────────────────────────────────────────
   const certDesc: Record<string, string> = {
-    Gold:   'Meets all HIPAA, FHIR R4, WHO SMART, and app-store requirements. Ready for clinical deployment.',
-    Silver: 'Meets most requirements. Minor remediation recommended before go-live.',
-    Bronze: 'Partial compliance. Significant gaps require attention before deployment.',
-    Fail:   'Critical compliance failures detected. Must be resolved before any healthcare deployment.',
+    Gold:   'Strong static readiness indicators across AF-HIT domains. Static readiness indicator, not certification.',
+    Silver: 'Moderate static readiness indicators. Minor remediation recommended before further review. Static readiness indicator, not certification.',
+    Bronze: 'Partial static readiness indicators. Significant gaps require attention. Static readiness indicator, not certification.',
+    Fail:   'Critical readiness indicator gaps detected. Must be reviewed and resolved. Static readiness indicator, not certification.',
   };
-  lines.push(`> ${certDesc[certificationLevel] ?? ''}`, '');
+  lines.push(`> ${certDesc[certificationLevel] ?? 'Static readiness indicator, not certification.'}`, '');
 
   // ── Domain scores table ───────────────────────────────────────────────────
   lines.push('### Domain Scores', '');

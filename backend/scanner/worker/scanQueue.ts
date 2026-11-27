@@ -11,6 +11,7 @@ export interface ScanJob {
   id: string;
   repoInput: string;
   githubToken?: string;
+  commitRef?: string;
   maxSizeMb?: number;
   userId: string;
   status: 'queued' | 'running' | 'completed' | 'failed';
@@ -60,6 +61,7 @@ class ScanQueueManager extends EventEmitter {
   public enqueue(options: {
     repoInput: string;
     githubToken?: string;
+    commitRef?: string;
     maxSizeMb?: number;
     userId?: string;
   }): ScanJob {
@@ -68,6 +70,7 @@ class ScanQueueManager extends EventEmitter {
       id,
       repoInput: options.repoInput,
       githubToken: options.githubToken,
+      commitRef: options.commitRef,
       maxSizeMb: options.maxSizeMb,
       userId: options.userId || 'anonymous',
       status: 'queued',
@@ -93,6 +96,7 @@ class ScanQueueManager extends EventEmitter {
     const job = this.enqueue({
       repoInput: options.repoInput,
       githubToken: options.githubToken,
+      commitRef: options.commitRef,
       maxSizeMb: options.maxSizeMb,
       userId: options.userId,
     });
@@ -240,6 +244,7 @@ class ScanQueueManager extends EventEmitter {
         repoInput: job.repoInput,
         userId: job.userId,
         githubToken: job.githubToken,
+        commitRef: job.commitRef,
         maxSizeMb: job.maxSizeMb,
         onProgress: (stage, message) => {
           onProgress(stage, message);

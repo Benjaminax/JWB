@@ -310,11 +310,11 @@ export function AnimatedScoreReveal({
           </h2>
 
           <p className="text-xs uppercase tracking-wider font-semibold mb-4" style={{ color: mutedTextColor }}>
-            AF-HIT Evaluation Certificate • ID: {evaluationId}
+            AF-HIT Readiness Report • ID: {evaluationId}
           </p>
         </div>
 
-        {/* Certification Badge Entrance */}
+        {/* Readiness Band Badge Entrance */}
         <div
           onClick={() => setShowCertificateModal(true)}
           className={`cursor-pointer transition-all duration-700 transform hover:scale-105 ${
@@ -322,12 +322,12 @@ export function AnimatedScoreReveal({
               ? "opacity-100 translate-y-0 scale-100"
               : "opacity-0 translate-y-4 scale-90"
           }`}
-          title="Click to view full animated Certificate Plaque"
+          title="Click to view full animated Readiness Report Card"
         >
           <CertBadge level={levelLower} large />
         </div>
 
-        {/* Certificate Card View Toggle Button */}
+        {/* Readiness Report Card View Toggle Button */}
         <button
           onClick={() => setShowCertificateModal(true)}
           className={`mt-4 flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all hover:scale-105 active:scale-95 border cursor-pointer ${
@@ -342,7 +342,7 @@ export function AnimatedScoreReveal({
               : "border-red-300 text-red-900 bg-red-100/80 shadow-xs hover:bg-red-200/80"
           }`}
         >
-          <Eye className="w-3.5 h-3.5" /> View Animated Certificate Plaque
+          <Eye className="w-3.5 h-3.5" /> View Readiness Report Card
         </button>
 
         {/* Sub-Metrics Staggered Breakdown Pills */}

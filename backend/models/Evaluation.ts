@@ -34,7 +34,15 @@ export interface IEvaluation extends Document {
   mobileRuntimeTests: MobileRuntimeEvaluation[];
   filesScanned?: number;
   totalIssues?: number;
-  fileIssues?: Array<{ path: string; line: number; message: string; severity: 'error' | 'warning'; engine: string }>;
+  commitSha?: string;
+  toolVersions?: {
+    node?: string;
+    babelParser?: string;
+    bearer?: string;
+    osv?: string;
+  };
+  scanTimestamp?: Date;
+  fileIssues?: Array<{ path: string; line: number; message: string; severity: 'error' | 'warning'; engine: string; isAbsenceFinding?: boolean }>;
   restrictedFiles?: Array<{ relativePath: string; reason: string; details: string }>;
   errorMsg?: string;
   createdAt: Date;
@@ -88,12 +96,23 @@ const evaluationSchema = new Schema<IEvaluation>({
   mobileRuntimeTests: { type: [mobileRuntimeEvaluationSchema], default: [] },
   filesScanned: { type: Number, min: 0 },
   totalIssues: { type: Number, min: 0 },
+  commitSha: { type: String },
+  toolVersions: {
+    type: new Schema({
+      node: { type: String },
+      babelParser: { type: String },
+      bearer: { type: String },
+      osv: { type: String },
+    }, { _id: false }),
+  },
+  scanTimestamp: { type: Date },
   fileIssues: { type: [new Schema({
     path: { type: String, required: true },
     line: { type: Number, required: true },
     message: { type: String, required: true },
     severity: { type: String, enum: ['error', 'warning'], required: true },
     engine: { type: String, required: true },
+    isAbsenceFinding: { type: Boolean, default: false },
   }, { _id: false })], default: [] },
   restrictedFiles: { type: [new Schema({
     relativePath: { type: String, required: true },

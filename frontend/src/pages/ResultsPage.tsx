@@ -500,8 +500,11 @@ export function ResultsPage({ onNavigate, scanData }: ResultsPageProps) {
           {/* Static Analysis Scope Boundary Disclosure */}
           <div className="bg-[#f5f5f5] p-4 rounded mb-5">
             <h4 className="text-[#616161] mb-2 text-sm font-medium">Static Analysis Scope Boundaries</h4>
+            <p className="text-xs text-[#757575] font-semibold mb-1">
+              Static readiness indicator, not certification.
+            </p>
             <p className="text-xs text-[#757575]">
-              This scanner performs static repository analysis. Some compliance requirements cannot be verified through source code inspection alone:
+              This scanner performs static repository analysis. Some requirements cannot be verified through source code inspection alone:
             </p>
             <ul className="list-disc list-inside text-xs text-[#757575] mt-2 space-y-1">
               <li>Google Play Organization Account status (developer account setting, not source code)</li>
@@ -531,7 +534,7 @@ export function ResultsPage({ onNavigate, scanData }: ResultsPageProps) {
               <div className="flex items-center gap-4 mb-5">
                 <CircularProgress value={Math.max(0, Math.min(100, scanData.hipaaCompliance.score ?? 85))} label="HIPAA" />
                 <div>
-                  <h4 className="text-[#212121] font-medium">{scanData.hipaaCompliance.status === 'pass' ? 'COMPLIANT' : scanData.hipaaCompliance.status === 'fail' ? 'NON-COMPLIANT' : 'PARTIAL COMPLIANCE'}</h4>
+                  <h4 className="text-[#212121] font-medium">{scanData.hipaaCompliance.status === 'pass' ? 'INDICATORS PRESENT' : scanData.hipaaCompliance.status === 'fail' ? 'GAPS DETECTED' : 'PARTIAL INDICATORS'}</h4>
                   <p className="text-sm text-[#757575]">{scanData.hipaaCompliance.score ?? 0}% Score</p>
                 </div>
               </div>

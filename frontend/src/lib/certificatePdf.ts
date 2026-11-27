@@ -28,15 +28,15 @@ export function generateCertificatePdf({
 
   const levelLower = (certificationLevel || "gold").toLowerCase();
   
-  // Theme Palette based on Certification Level
+  // Theme Palette based on Readiness Band
   const theme =
     levelLower === "gold"
-      ? { primary: [217, 119, 6], secondary: [245, 158, 11], bgAccent: [254, 243, 199], badgeText: "GOLD LEVEL COMPLIANCE" }
+      ? { primary: [217, 119, 6], secondary: [245, 158, 11], bgAccent: [254, 243, 199], badgeText: "GOLD READINESS BAND" }
       : levelLower === "silver"
-      ? { primary: [71, 85, 105], secondary: [148, 163, 184], bgAccent: [241, 245, 249], badgeText: "SILVER LEVEL COMPLIANCE" }
+      ? { primary: [71, 85, 105], secondary: [148, 163, 184], bgAccent: [241, 245, 249], badgeText: "SILVER READINESS BAND" }
       : levelLower === "bronze"
-      ? { primary: [180, 83, 9], secondary: [217, 119, 6], bgAccent: [255, 237, 213], badgeText: "BRONZE LEVEL COMPLIANCE" }
-      : { primary: [220, 38, 38], secondary: [239, 68, 68], bgAccent: [254, 226, 226], badgeText: "PARTIAL COMPLIANCE" };
+      ? { primary: [180, 83, 9], secondary: [217, 119, 6], bgAccent: [255, 237, 213], badgeText: "BRONZE READINESS BAND" }
+      : { primary: [220, 38, 38], secondary: [239, 68, 68], bgAccent: [254, 226, 226], badgeText: "BELOW READINESS THRESHOLD" };
 
   const rawPoints = Math.round((score * 44) / 100);
 
@@ -70,26 +70,26 @@ export function generateCertificatePdf({
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10);
   doc.setTextColor(100, 116, 139);
-  doc.text("JWB COMPLIANCE & GOVERNANCE SCANNER", pageWidth / 2, 26, { align: "center" });
+  doc.text("JWB CORE STATIC READINESS SCANNER", pageWidth / 2, 26, { align: "center" });
 
   doc.setFontSize(8);
   doc.setFont("helvetica", "normal");
-  doc.text("AF-HIT (African Digital Health Interoperability Telemetry) Standard", pageWidth / 2, 31, { align: "center" });
+  doc.text("AF-HIT (African Digital Health Interoperability Telemetry) Indicator Framework", pageWidth / 2, 31, { align: "center" });
 
   // Decorative Horizontal Dividing Line
   doc.setDrawColor(theme.secondary[0], theme.secondary[1], theme.secondary[2]);
   doc.setLineWidth(0.6);
   doc.line(60, 35, pageWidth - 60, 35);
 
-  // 3. Main Title & Certification Level
+  // 3. Main Title & Readiness Band
   doc.setFont("helvetica", "bold");
   doc.setFontSize(24);
   doc.setTextColor(15, 23, 42);
-  doc.text("CERTIFICATE OF COMPLIANCE", pageWidth / 2, 48, { align: "center" });
+  doc.text("STATIC READINESS REPORT", pageWidth / 2, 48, { align: "center" });
 
   // Level Pill Badge
   doc.setFillColor(theme.bgAccent[0], theme.bgAccent[1], theme.bgAccent[2]);
-  doc.roundedRect(pageWidth / 2 - 50, 53, 100, 10, 3, 3, "F");
+  doc.roundedRect(pageWidth / 2 - 55, 53, 110, 10, 3, 3, "F");
   doc.setFontSize(11);
   doc.setTextColor(theme.primary[0], theme.primary[1], theme.primary[2]);
   doc.text(theme.badgeText, pageWidth / 2, 60, { align: "center" });
@@ -98,7 +98,7 @@ export function generateCertificatePdf({
   doc.setFont("helvetica", "normal");
   doc.setFontSize(11);
   doc.setTextColor(71, 85, 105);
-  doc.text("This official certificate confirms that the digital health software repository:", pageWidth / 2, 74, { align: "center" });
+  doc.text("This readiness report summarises static analysis indicators for the repository:", pageWidth / 2, 74, { align: "center" });
 
   // Repository Name Box
   doc.setFont("helvetica", "bold");
@@ -109,7 +109,7 @@ export function generateCertificatePdf({
   doc.setFont("helvetica", "normal");
   doc.setFontSize(11);
   doc.setTextColor(71, 85, 105);
-  doc.text("has successfully completed static evaluation and verified compliance with AF-HIT criteria.", pageWidth / 2, 94, { align: "center" });
+  doc.text("Static readiness indicator, not certification.", pageWidth / 2, 94, { align: "center" });
 
   // 5. Score Readout Box
   doc.setFillColor(248, 250, 252);
@@ -157,30 +157,30 @@ export function generateCertificatePdf({
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10);
   doc.setTextColor(30, 41, 59);
-  doc.text("JWB Core Certification Engine", 45, 182);
+  doc.text("JWB Core Static Analysis Engine", 45, 182);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);
-  doc.text("Automated Static Analysis Authority", 45, 187);
+  doc.text("Static readiness indicator, not certification", 45, 187);
 
   // Center Verification Metadata
   doc.setFont("helvetica", "mono", "normal");
   doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);
   doc.text(`Evaluation ID: ${evaluationId}`, pageWidth / 2, 182, { align: "center" });
-  doc.text(`Date Issued: ${evaluatedAt}`, pageWidth / 2, 187, { align: "center" });
+  doc.text(`Date Evaluated: ${evaluatedAt}`, pageWidth / 2, 187, { align: "center" });
 
-  // Right Seal Text
+  // Right Label
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10);
   doc.setTextColor(theme.primary[0], theme.primary[1], theme.primary[2]);
-  doc.text("OFFICIAL STAMP", pageWidth - 45, 182, { align: "right" });
+  doc.text("READINESS INDICATOR", pageWidth - 45, 182, { align: "right" });
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);
-  doc.text("Verified & Immutable", pageWidth - 45, 187, { align: "right" });
+  doc.text("Deterministic Static Output", pageWidth - 45, 187, { align: "right" });
 
   // Save PDF file download
   const cleanRepoName = repoName.replace(/[^a-zA-Z0-9_-]/g, "_");
-  doc.save(`AF-HIT_Compliance_Certificate_${cleanRepoName}.pdf`);
+  doc.save(`AF-HIT_Readiness_Report_${cleanRepoName}.pdf`);
 }

@@ -1,3 +1,6 @@
+import { execFile } from 'child_process';
+import { promisify } from 'util';
+import { createRequire } from 'module';
 import { cloneOrResolve, cleanup, ClonerResult, getUserScanBaseDir, parseRepoInput } from './cloner.js';
 import { walkRepo } from './fileWalker.js';
 import { runD1Engine, EngineRawResult } from './engines/d1Engine.js';
@@ -23,15 +26,26 @@ export interface ScanOptions {
   repoInput: string;
   userId?: string;
   githubToken?: string;
+  commitRef?: string;
   maxSizeMb?: number;
   timeoutMs?: number;
   onProgress?: ScanProgressCallback;
+}
+
+export interface ToolVersions {
+  node: string;
+  babelParser: string;
+  bearer: string;
+  osv: string;
 }
 
 export interface ScanResult extends ScanScores {
   repoName: string;
   wasCloned: boolean;
   repoPath: string;
+  commitSha?: string;
+  toolVersions: ToolVersions;
+  scanTimestamp: string;
   filesScanned: number;
   skippedFiles: number;
   restrictedFiles?: Array<{ relativePath: string; reason: string; details: string; sizeBytes?: number }>;
@@ -39,19 +53,48 @@ export interface ScanResult extends ScanScores {
     passedCount: number;
     failedCount: number;
     warningsCount: number;
+    evidenceLinkedCount: number;
+    absenceFindingsCount: number;
   };
   rawResults: Record<string, EngineRawResult | AppStoreEngineResult>;
   certificationLevel: 'Gold' | 'Silver' | 'Bronze' | 'Fail';
   totalIssues: number;
-  fileIssues: Array<{ path: string; line: number; message: string; severity: 'error' | 'warning'; engine: string }>;
+  fileIssues: Array<{ path: string; line: number; message: string; severity: 'error' | 'warning'; engine: string; isAbsenceFinding?: boolean }>;
+}
+
+const execFileAsync = promisify(execFile);
+const require = createRequire(import.meta.url);
+
+async function getToolVersions(): Promise<ToolVersions> {
+  let babelParser = 'unknown';
+  try {
+    babelParser = require('@babel/parser/package.json').version || 'unknown';
+  } catch { /* ignore */ }
+
+  let bearer = 'ast-fallback';
+  try {
+    const bearerBin = process.env.BEARER_PATH || 'bearer';
+    const { stdout } = await execFileAsync(bearerBin, ['version'], { timeout: 2000 });
+    const ver = stdout.trim().split(/\s+/)[0];
+    if (ver) bearer = ver;
+  } catch { /* bearer CLI optional; AST fallback used */ }
+
+  return {
+    node: process.version,
+    babelParser,
+    bearer,
+    osv: 'api.osv.dev/v1',
+  };
 }
 
 /**
  * Run a full repository clone and compliance scan.
  */
 export async function runFullCodeScan(opts: ScanOptions): Promise<ScanResult> {
-  const { repoInput, userId, githubToken, maxSizeMb, timeoutMs, onProgress } = opts;
+  const { repoInput, userId, githubToken, commitRef, maxSizeMb, timeoutMs, onProgress } = opts;
   let clonerResult: ClonerResult | null = null;
+  const scanTimestamp = new Date().toISOString();
+  const toolVersions = await getToolVersions();
 
   try {
     const parsedInput = parseRepoInput(repoInput);
@@ -64,6 +107,7 @@ export async function runFullCodeScan(opts: ScanOptions): Promise<ScanResult> {
     clonerResult = await cloneOrResolve({
       repoInput,
       githubToken,
+      commitRef,
       maxSizeMb,
       timeoutMs,
       baseDir: parsedInput.type === 'github' && userId ? getUserScanBaseDir(userId) : undefined,
@@ -218,7 +262,7 @@ export async function runFullCodeScan(opts: ScanOptions): Promise<ScanResult> {
         if (!matched) {
           const key = `_engine_${engineId}`;
           const list = fileIssuesMap.get(key) ?? [];
-          list.push({ path: key, line: 1, message: fail, severity: 'error', engine: engineId });
+          list.push({ path: key, line: 1, message: fail, severity: 'error', engine: engineId, isAbsenceFinding: true });
           fileIssuesMap.set(key, list);
         }
       }
@@ -240,12 +284,17 @@ export async function runFullCodeScan(opts: ScanOptions): Promise<ScanResult> {
     }
 
     const fileIssues = Array.from(fileIssuesMap.values()).flat();
+    const absenceFindingsCount = fileIssues.filter(i => i.isAbsenceFinding).length;
+    const evidenceLinkedCount = fileIssues.filter(i => !i.isAbsenceFinding).length;
     const totalIssues = failedCount + warningsCount + (walkResult.restrictedFiles?.length || 0);
 
     return {
       repoName: clonerResult.repoName,
       wasCloned: clonerResult.wasCloned,
       repoPath: clonerResult.repoPath,
+      commitSha: clonerResult.commitSha,
+      toolVersions,
+      scanTimestamp,
       filesScanned: walkResult.files.length,
       skippedFiles: walkResult.skippedFiles,
       restrictedFiles: walkResult.restrictedFiles,
@@ -253,6 +302,8 @@ export async function runFullCodeScan(opts: ScanOptions): Promise<ScanResult> {
         passedCount,
         failedCount,
         warningsCount,
+        evidenceLinkedCount,
+        absenceFindingsCount,
       },
       rawResults,
       certificationLevel,

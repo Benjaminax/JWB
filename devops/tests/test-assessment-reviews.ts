@@ -33,25 +33,9 @@ const userSchema = User.schema;
 const roleEnum = (userSchema.path('role') as any)?.enumValues;
 assert(Array.isArray(roleEnum) && roleEnum.includes('assessor'), 'User role enum includes "assessor"');
 
-// 2. Inter-Rater Agreement Calculation Logic
-console.log('\n2. Inter-Rater Reliability & Agreement Logic:');
-
-function calculateAgreement(criterionReviews: Array<{ automatedScore: number; assessorScore: number }>) {
-  if (criterionReviews.length === 0) return { agreementRate: 100, scoreDelta: 0 };
-  let matching = 0;
-  let totalAssessor = 0;
-  let totalAuto = 0;
-
-  for (const c of criterionReviews) {
-    if (c.automatedScore === c.assessorScore) matching++;
-    totalAssessor += c.assessorScore;
-    totalAuto += c.automatedScore;
-  }
-
-  const agreementRate = Math.round((matching / criterionReviews.length) * 100);
-  const scoreDelta = totalAssessor - totalAuto;
-  return { agreementRate, scoreDelta };
-}
+// 2. Inter-Rater Agreement & Weighted Kappa Calculation Logic
+console.log('\n2. Inter-Rater Reliability, Agreement & Weighted Kappa Logic:');
+const { default: assessmentReviewsRouter, calculateAgreementMetrics } = await import('../../backend/routes/assessmentReviews.js');
 
 const testSet1 = [
   { automatedScore: 2, assessorScore: 2 },
@@ -59,19 +43,37 @@ const testSet1 = [
   { automatedScore: 2, assessorScore: 2 },
   { automatedScore: 0, assessorScore: 0 },
 ];
-const res1 = calculateAgreement(testSet1);
+const res1 = calculateAgreementMetrics(testSet1);
 assert(res1.agreementRate === 100, 'perfect agreement produces 100% agreement rate', `${res1.agreementRate}%`);
 assert(res1.scoreDelta === 0, 'perfect agreement produces score delta of 0');
+assert(res1.cohensKappa === 1, 'perfect agreement produces unweighted kappa = 1', `${res1.cohensKappa}`);
+assert(res1.weightedKappaLinear === 1, 'perfect agreement produces linear weighted kappa = 1', `${res1.weightedKappaLinear}`);
+assert(res1.weightedKappaQuadratic === 1, 'perfect agreement produces quadratic weighted kappa = 1', `${res1.weightedKappaQuadratic}`);
 
+// Worked example: [(2,2), (1,2), (2,1), (0,0)]
+// Unweighted: po = 0.5, pe = 6/16 = 0.375 -> kappa = 0.2
+// Linear: po = 0.75, pe = 9/16 = 0.5625 -> kappa_L = 3/7 = 0.4286
+// Quadratic: po = 0.875, pe = 10.5/16 = 0.65625 -> kappa_Q = 7/11 = 0.6364
 const testSet2 = [
   { automatedScore: 2, assessorScore: 2 },
   { automatedScore: 1, assessorScore: 2 }, // +1
   { automatedScore: 2, assessorScore: 1 }, // -1
   { automatedScore: 0, assessorScore: 0 },
 ];
-const res2 = calculateAgreement(testSet2);
+const res2 = calculateAgreementMetrics(testSet2);
 assert(res2.agreementRate === 50, '2 out of 4 matching produces 50% agreement rate', `${res2.agreementRate}%`);
 assert(res2.scoreDelta === 0, 'offsetting adjustments yield net score delta of 0');
+assert(Math.abs(res2.cohensKappa - 0.2) < 1e-3, 'worked example unweighted kappa === 0.2', `${res2.cohensKappa}`);
+assert(Math.abs(res2.weightedKappaLinear - 3 / 7) < 1e-3, 'worked example linear weighted kappa === 3/7 (0.4286)', `${res2.weightedKappaLinear}`);
+assert(Math.abs(res2.weightedKappaQuadratic - 7 / 11) < 1e-3, 'worked example quadratic weighted kappa === 7/11 (0.6364)', `${res2.weightedKappaQuadratic}`);
+
+const testSetMissing = [
+  ...testSet2,
+  { automatedScore: 2, assessorScore: null },
+  { automatedScore: 1, assessorScore: undefined },
+];
+const resMissing = calculateAgreementMetrics(testSetMissing);
+assert(resMissing.validCount === 4 && Math.abs(resMissing.weightedKappaLinear - 3 / 7) < 1e-3, 'missing ratings are excluded from kappa calculation', `valid=${resMissing.validCount}, kL=${resMissing.weightedKappaLinear}`);
 
 const testSet3 = [
   { automatedScore: 2, assessorScore: 2 },
@@ -79,7 +81,7 @@ const testSet3 = [
   { automatedScore: 1, assessorScore: 2 }, // +1
   { automatedScore: 0, assessorScore: 1 }, // +1
 ];
-const res3 = calculateAgreement(testSet3);
+const res3 = calculateAgreementMetrics(testSet3);
 assert(res3.agreementRate === 50, 'agreement rate calculated correctly');
 assert(res3.scoreDelta === 2, 'score delta reflects net score shift (+2 pts)');
 
@@ -90,7 +92,6 @@ assert(typeof requireAssessorOrAdmin === 'function', 'requireAssessorOrAdmin mid
 
 // 4. Router Endpoints Existence
 console.log('\n4. Assessment Review Router Endpoints:');
-const { default: assessmentReviewsRouter } = await import('../../backend/routes/assessmentReviews.js');
 assert(typeof assessmentReviewsRouter === 'function', 'assessmentReviewsRouter exported as Express Router');
 
 // Inspect registered routes on router stack

@@ -103,7 +103,7 @@ export const ALL_CRITERIA = [
   { id: 'D5.2', domain: 'D5', name: 'USSD/SMS Fallback', desc: 'Supports USSD or SMS gateways for low-connectivity areas.' },
   { id: 'D5.3', domain: 'D5', name: 'Local Deployment Support', desc: 'Has Docker, CI/CD, or local deployment configuration.' },
   { id: 'D5.4', domain: 'D5', name: 'CHW Workflows', desc: 'Implements workflows specifically designed for Community Health Workers.' },
-  { id: 'D5.5', domain: 'D5', name: 'Country-Specific Regulatory Compliance', desc: 'Supports country-specific regulatory requirements (not yet implemented).' }
+  { id: 'D5.5', domain: 'D5', name: 'Country-Specific Regulatory Compliance', desc: 'Supports country-specific regulatory requirements.' }
 ];
 
 const CRITERION_ENGINE_MAP: Record<string, string> = {

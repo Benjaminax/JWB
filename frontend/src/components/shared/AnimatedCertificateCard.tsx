@@ -167,7 +167,7 @@ export function AnimatedCertificateCard({
             className="text-xs font-black tracking-wider uppercase"
             style={{ color: isDark ? "#ffffff" : "#000000" }}
           >
-            AF-HIT Official Certificate
+            AF-HIT Readiness Report
           </span>
         </div>
 
@@ -199,7 +199,7 @@ export function AnimatedCertificateCard({
             }}
           >
             {palette.icon}
-            <span style={{ color: palette.badgeText }}>{levelUpper} CERTIFICATION</span>
+            <span style={{ color: palette.badgeText }}>{levelUpper} READINESS BAND</span>
           </div>
         </div>
 
@@ -215,7 +215,7 @@ export function AnimatedCertificateCard({
             className="mt-2.5 text-xs font-mono font-black tracking-tight uppercase"
             style={{ color: isDark ? "#e5e5e5" : "#171717" }}
           >
-            {rawPoints} of 44 AF-HIT Points Passed
+            {rawPoints} of 44 AF-HIT Points
           </div>
         </div>
 
@@ -224,7 +224,7 @@ export function AnimatedCertificateCard({
           className="text-xs max-w-xs mx-auto leading-relaxed font-semibold"
           style={{ color: isDark ? "#d4d4d4" : "#171717" }}
         >
-          Compliance verified for{" "}
+          Static readiness indicator, not certification —{" "}
           <span
             className="font-black block text-sm mt-1 truncate max-w-[280px] mx-auto"
             style={{ color: isDark ? "#ffffff" : "#000000" }}

@@ -14,6 +14,8 @@ export interface ClonerOptions {
   repoInput: string;
   /** GitHub PAT for private repos — optional */
   githubToken?: string;
+  /** Optional commit SHA or tag to check out */
+  commitRef?: string;
   /** Max clone size in MB before aborting (default 1000) */
   maxSizeMb?: number;
   /** Timeout in ms (default 180000) */
@@ -31,6 +33,8 @@ export interface ClonerResult {
   repoName: string;
   /** Default branch */
   branch?: string;
+  /** Checked-out commit SHA (from git rev-parse HEAD) */
+  commitSha?: string;
 }
 
 export function getUserScanBaseDir(userId: string): string {
@@ -131,6 +135,19 @@ export function parseRepoInput(input: string): {
 }
 
 /**
+ * Read the checked-out HEAD commit SHA (returns undefined if not a git repo).
+ */
+async function readHeadSha(repoPath: string): Promise<string | undefined> {
+  try {
+    const { stdout } = await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd: repoPath, timeout: 5000 });
+    const sha = stdout.trim();
+    return /^[0-9a-f]{7,40}$/i.test(sha) ? sha : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Check that git is available on the system PATH.
  */
 async function checkGitAvailable(): Promise<void> {
@@ -223,10 +240,19 @@ export async function cloneOrResolve(opts: ClonerOptions): Promise<ClonerResult>
   const {
     repoInput,
     githubToken,
+    commitRef,
     maxSizeMb = 1000,
     timeoutMs = 180_000,
     baseDir,
   } = opts;
+
+  if (commitRef !== undefined) {
+    const trimmedRef = commitRef.trim();
+    if (!trimmedRef || trimmedRef.length > 200 || trimmedRef.startsWith('-') || !/^[a-zA-Z0-9._\/-]+$/.test(trimmedRef)) {
+      throw new Error('Invalid commit/tag reference.');
+    }
+  }
+  const normalizedCommitRef = commitRef?.trim() || undefined;
 
   const parsed = parseRepoInput(repoInput);
 
@@ -247,11 +273,13 @@ export async function cloneOrResolve(opts: ClonerOptions): Promise<ClonerResult>
     if (sizeMb > maxSizeMb) {
       throw new Error(`Directory is ${Math.round(sizeMb)}MB which exceeds the ${maxSizeMb}MB limit.`);
     }
+    const commitSha = await readHeadSha(parsed.path);
     logger.info(`[Cloner] Using local path: ${parsed.path} (${Math.round(sizeMb)}MB)`);
     return {
       repoPath: parsed.path,
       wasCloned: false,
       repoName: path.basename(parsed.path),
+      commitSha,
     };
   }
 
@@ -279,23 +307,35 @@ export async function cloneOrResolve(opts: ClonerOptions): Promise<ClonerResult>
     const hasGit = exists && await fs.stat(path.join(targetDir, '.git')).then(s => s.isDirectory()).catch(() => false);
 
     if (exists && hasGit) {
-      logger.info(`[Cloner] Repository cache hit: ${targetDir}. Running git fetch and reset for fast update.`);
-      try {
-        await execFileAsync('git', ['fetch', '--depth', '1'], { cwd: targetDir, timeout: timeoutMs, env: gitEnv });
-        await execFileAsync('git', ['reset', '--hard', 'origin/HEAD'], { cwd: targetDir, timeout: timeoutMs, env: gitEnv });
-        logger.info('[Cloner] Fast update via git fetch + reset successful');
-      } catch (updateErr: unknown) {
-        const updateErrMsg = updateErr instanceof Error ? updateErr.message : String(updateErr);
-        logger.warn(`[Cloner] Fast update failed: ${updateErrMsg}. Attempting pull.`);
+      if (normalizedCommitRef) {
+        logger.info(`[Cloner] Repository cache hit: ${targetDir}. Checking out requested ref ${normalizedCommitRef} without resetting to origin/HEAD.`);
         try {
-          await execFileAsync('git', ['pull', '--depth', '1'], { cwd: targetDir, timeout: timeoutMs, env: gitEnv });
-          logger.info('[Cloner] Git pull fallback successful');
-        } catch (pullErr: unknown) {
-          const pullErrMsg = pullErr instanceof Error ? pullErr.message : String(pullErr);
-          logger.warn(`[Cloner] Cache update failed completely: ${pullErrMsg}. Cleaning and re-cloning...`);
-          await fs.rm(targetDir, { recursive: true, force: true }).catch(() => {});
-          await fs.mkdir(targetDir, { recursive: true });
-          await performClone(parsed.cloneUrl, targetDir, timeoutMs, gitEnv);
+          await execFileAsync('git', ['fetch', '--depth', '1', 'origin', normalizedCommitRef], { cwd: targetDir, timeout: timeoutMs, env: gitEnv });
+          await execFileAsync('git', ['checkout', '--force', 'FETCH_HEAD'], { cwd: targetDir, timeout: timeoutMs, env: gitEnv });
+        } catch {
+          // Fallback: fetch full or try direct checkout if already present
+          await execFileAsync('git', ['fetch', 'origin', normalizedCommitRef], { cwd: targetDir, timeout: timeoutMs, env: gitEnv }).catch(() => {});
+          await execFileAsync('git', ['checkout', '--force', normalizedCommitRef], { cwd: targetDir, timeout: timeoutMs, env: gitEnv });
+        }
+      } else {
+        logger.info(`[Cloner] Repository cache hit: ${targetDir}. Running git fetch and reset for fast update.`);
+        try {
+          await execFileAsync('git', ['fetch', '--depth', '1'], { cwd: targetDir, timeout: timeoutMs, env: gitEnv });
+          await execFileAsync('git', ['reset', '--hard', 'origin/HEAD'], { cwd: targetDir, timeout: timeoutMs, env: gitEnv });
+          logger.info('[Cloner] Fast update via git fetch + reset successful');
+        } catch (updateErr: unknown) {
+          const updateErrMsg = updateErr instanceof Error ? updateErr.message : String(updateErr);
+          logger.warn(`[Cloner] Fast update failed: ${updateErrMsg}. Attempting pull.`);
+          try {
+            await execFileAsync('git', ['pull', '--depth', '1'], { cwd: targetDir, timeout: timeoutMs, env: gitEnv });
+            logger.info('[Cloner] Git pull fallback successful');
+          } catch (pullErr: unknown) {
+            const pullErrMsg = pullErr instanceof Error ? pullErr.message : String(pullErr);
+            logger.warn(`[Cloner] Cache update failed completely: ${pullErrMsg}. Cleaning and re-cloning...`);
+            await fs.rm(targetDir, { recursive: true, force: true }).catch(() => {});
+            await fs.mkdir(targetDir, { recursive: true });
+            await performClone(parsed.cloneUrl, targetDir, timeoutMs, gitEnv);
+          }
         }
       }
     } else {
@@ -306,6 +346,10 @@ export async function cloneOrResolve(opts: ClonerOptions): Promise<ClonerResult>
       await fs.mkdir(targetDir, { recursive: true });
       logger.info(`[Cloner] Fresh clone of ${parsed.owner}/${parsed.repoName} → ${targetDir}`);
       await performClone(parsed.cloneUrl, targetDir, timeoutMs, gitEnv);
+      if (normalizedCommitRef) {
+        await execFileAsync('git', ['fetch', '--depth', '1', 'origin', normalizedCommitRef], { cwd: targetDir, timeout: timeoutMs, env: gitEnv });
+        await execFileAsync('git', ['checkout', '--force', 'FETCH_HEAD'], { cwd: targetDir, timeout: timeoutMs, env: gitEnv });
+      }
     }
   } finally {
     // Always delete the temp credential script — even if clone threw
@@ -322,12 +366,14 @@ export async function cloneOrResolve(opts: ClonerOptions): Promise<ClonerResult>
     throw new Error(`Repository is ${Math.round(sizeMb)}MB which exceeds the ${maxSizeMb}MB limit.`);
   }
 
-  logger.info(`[Cloner] Clone/update complete: ${Math.round(sizeMb)}MB`);
+  const commitSha = await readHeadSha(targetDir);
+  logger.info(`[Cloner] Clone/update complete: ${Math.round(sizeMb)}MB${commitSha ? ` (HEAD ${commitSha.slice(0, 7)})` : ''}`);
 
   return {
     repoPath: targetDir,
     wasCloned: true,
     repoName: `${parsed.owner}/${parsed.repoName}`,
+    commitSha,
   };
 }
 

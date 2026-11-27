@@ -8,7 +8,7 @@ interface CriterionReviewState {
   domain: string;
   name?: string;
   automatedScore: number;
-  assessorScore: number;
+  assessorScore: number | null;
   status: "agreed" | "adjusted" | "flagged";
   notes: string;
 }
@@ -59,14 +59,16 @@ export const IndependentAssessorModal: React.FC<IndependentAssessorModalProps> =
   const [executiveSummary, setExecutiveSummary] = useState("");
   const [recommendations, setRecommendations] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [hasSubmitted, setHasSubmitted] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"criteria" | "benchmark">("criteria");
 
-  // Initialize review criteria from scanData or defaults
+  // Initialize review criteria (blinded: assessorScore starts null until submitted)
   useEffect(() => {
     if (!isOpen) return;
+    setHasSubmitted(false);
 
-    // Build automated score map from scanData
+    // Build automated score map from scanData (kept hidden until submission)
     const autoScoreMap: Record<string, number> = {};
     if (scanData?.engines) {
       Object.values(scanData.engines).forEach((eng: any) => {
@@ -85,7 +87,7 @@ export const IndependentAssessorModal: React.FC<IndependentAssessorModalProps> =
         domain: crit.domain,
         name: crit.name,
         automatedScore: autoScore,
-        assessorScore: autoScore,
+        assessorScore: null,
         status: "agreed",
         notes: "",
       };
@@ -93,12 +95,14 @@ export const IndependentAssessorModal: React.FC<IndependentAssessorModalProps> =
 
     setReviews(initialCriteria);
 
-    // Try fetching existing review from backend if evaluationId exists
+    // Fetch existing review from backend only if already submitted by this assessor
     if (evaluationId) {
       api.get<{ reviews: any[] }>(`/api/reviews/evaluation/${evaluationId}`)
         .then((res) => {
           if (res?.reviews && res.reviews.length > 0) {
             const existing = res.reviews[0];
+            const isFinal = existing.status === "submitted" || existing.status === "verified";
+            if (isFinal) setHasSubmitted(true);
             if (existing.organization) setOrganization(existing.organization);
             if (existing.assessorRole) setAssessorRole(existing.assessorRole);
             if (existing.executiveSummary) setExecutiveSummary(existing.executiveSummary);
@@ -110,7 +114,7 @@ export const IndependentAssessorModal: React.FC<IndependentAssessorModalProps> =
                   if (match) {
                     return {
                       ...item,
-                      assessorScore: match.assessorScore ?? item.automatedScore,
+                      assessorScore: match.assessorScore ?? null,
                       status: match.status ?? (match.assessorScore === item.automatedScore ? "agreed" : "adjusted"),
                       notes: match.notes || "",
                     };
@@ -129,12 +133,13 @@ export const IndependentAssessorModal: React.FC<IndependentAssessorModalProps> =
 
   if (!isOpen) return null;
 
-  // Calculate live agreement metrics
-  const totalCriteria = reviews.length || 1;
-  const matchingCount = reviews.filter((r) => r.assessorScore === r.automatedScore).length;
-  const agreementRate = Math.round((matchingCount / totalCriteria) * 100);
+  // Calculate live metrics (comparison metrics only revealed after submission)
+  const scoredReviews = reviews.filter((r) => r.assessorScore !== null);
+  const totalCriteria = scoredReviews.length || 1;
+  const matchingCount = scoredReviews.filter((r) => r.assessorScore === r.automatedScore).length;
+  const agreementRate = scoredReviews.length > 0 ? Math.round((matchingCount / totalCriteria) * 100) : 0;
   const totalAutoScore = reviews.reduce((sum, r) => sum + r.automatedScore, 0);
-  const totalAssessorScore = reviews.reduce((sum, r) => sum + r.assessorScore, 0);
+  const totalAssessorScore = scoredReviews.reduce((sum, r) => sum + (r.assessorScore ?? 0), 0);
   const scoreDelta = totalAssessorScore - totalAutoScore;
 
   const handleScoreChange = (criterionId: string, newScore: number) => {
@@ -170,6 +175,12 @@ export const IndependentAssessorModal: React.FC<IndependentAssessorModalProps> =
       return;
     }
 
+    if (scoredReviews.length < reviews.length) {
+      setToastMessage(`Please score all ${reviews.length} criteria before submitting (${scoredReviews.length}/${reviews.length} scored).`);
+      setTimeout(() => setToastMessage(null), 3500);
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       await api.post(`/api/reviews/${evaluationId}`, {
@@ -181,11 +192,11 @@ export const IndependentAssessorModal: React.FC<IndependentAssessorModalProps> =
         criterionReviews: reviews,
       });
 
+      setHasSubmitted(true);
       setToastMessage(`Independent assessment successfully ${status === "verified" ? "verified" : "submitted"}!`);
       setTimeout(() => {
         setToastMessage(null);
-        onClose();
-      }, 1500);
+      }, 2000);
     } catch (err: any) {
       setToastMessage(err.message || "Failed to submit review. Ensure you are logged in with assessor or admin privileges.");
       setTimeout(() => setToastMessage(null), 4000);
@@ -246,33 +257,35 @@ export const IndependentAssessorModal: React.FC<IndependentAssessorModalProps> =
           <div className="flex flex-col items-center">
             <span className={`text-xs ${isDark ? "text-gray-400" : "text-gray-500"}`}>Inter-Rater Agreement</span>
             <div className="flex items-center gap-1.5 mt-1">
-              <span className={`text-2xl font-black ${agreementRate >= 80 ? "text-emerald-400" : "text-amber-400"}`}>
-                {agreementRate}%
+              <span className={`text-2xl font-black ${hasSubmitted ? (agreementRate >= 80 ? "text-emerald-400" : "text-amber-400") : "text-gray-400"}`}>
+                {hasSubmitted ? `${agreementRate}%` : "Blinded"}
               </span>
-              <ShieldCheck size={16} className={agreementRate >= 80 ? "text-emerald-400" : "text-amber-400"} />
+              {hasSubmitted && <ShieldCheck size={16} className={agreementRate >= 80 ? "text-emerald-400" : "text-amber-400"} />}
             </div>
-            <span className="text-[11px] text-gray-400 mt-0.5">{matchingCount} / {totalCriteria} criteria matched</span>
+            <span className="text-[11px] text-gray-400 mt-0.5">
+              {hasSubmitted ? `${matchingCount} / ${totalCriteria} criteria matched` : "Revealed after submission"}
+            </span>
           </div>
 
           <div className="flex flex-col items-center">
             <span className={`text-xs ${isDark ? "text-gray-400" : "text-gray-500"}`}>Automated Baseline (AST)</span>
-            <span className="text-2xl font-black text-blue-400 mt-1">{totalAutoScore} / 44</span>
-            <span className="text-[11px] text-gray-400 mt-0.5">Deterministic rule score</span>
+            <span className="text-2xl font-black text-blue-400 mt-1">{hasSubmitted ? `${totalAutoScore} / 44` : "Hidden"}</span>
+            <span className="text-[11px] text-gray-400 mt-0.5">{hasSubmitted ? "Deterministic rule score" : "Blinded until submitted"}</span>
           </div>
 
           <div className="flex flex-col items-center">
             <span className={`text-xs ${isDark ? "text-gray-400" : "text-gray-500"}`}>Independent Assessor Score</span>
             <span className="text-2xl font-black text-purple-400 mt-1">{totalAssessorScore} / 44</span>
-            <span className="text-[11px] text-gray-400 mt-0.5">Verified human audit</span>
+            <span className="text-[11px] text-gray-400 mt-0.5">{scoredReviews.length} / {reviews.length} criteria scored</span>
           </div>
 
           <div className="flex flex-col items-center">
             <span className={`text-xs ${isDark ? "text-gray-400" : "text-gray-500"}`}>Score Variance Delta</span>
-            <span className={`text-2xl font-black mt-1 ${scoreDelta === 0 ? "text-emerald-400" : scoreDelta > 0 ? "text-blue-400" : "text-amber-400"}`}>
-              {scoreDelta > 0 ? `+${scoreDelta}` : scoreDelta} pts
+            <span className={`text-2xl font-black mt-1 ${!hasSubmitted ? "text-gray-400" : scoreDelta === 0 ? "text-emerald-400" : scoreDelta > 0 ? "text-blue-400" : "text-amber-400"}`}>
+              {hasSubmitted ? `${scoreDelta > 0 ? `+${scoreDelta}` : scoreDelta} pts` : "Hidden"}
             </span>
             <span className="text-[11px] text-gray-400 mt-0.5">
-              {scoreDelta === 0 ? "Perfect alignment" : `${Math.abs(scoreDelta)} pts deviation`}
+              {!hasSubmitted ? "Blinded until submitted" : scoreDelta === 0 ? "Perfect alignment" : `${Math.abs(scoreDelta)} pts deviation`}
             </span>
           </div>
         </div>
@@ -332,12 +345,14 @@ export const IndependentAssessorModal: React.FC<IndependentAssessorModalProps> =
 
                       {/* Scores & Controls */}
                       <div className="flex items-center gap-4 flex-wrap">
-                        <div className="flex items-center gap-2">
-                          <span className={`text-xs ${isDark ? "text-gray-400" : "text-gray-500"}`}>AST Auto:</span>
-                          <span className="font-mono font-bold text-blue-400 px-2 py-0.5 rounded bg-blue-500/10">
-                            {item.automatedScore} pts
-                          </span>
-                        </div>
+                        {hasSubmitted && (
+                          <div className="flex items-center gap-2">
+                            <span className={`text-xs ${isDark ? "text-gray-400" : "text-gray-500"}`}>AST Auto:</span>
+                            <span className="font-mono font-bold text-blue-400 px-2 py-0.5 rounded bg-blue-500/10">
+                              {item.automatedScore} pts
+                            </span>
+                          </div>
+                        )}
 
                         <div className="flex items-center gap-2">
                           <span className={`text-xs ${isDark ? "text-gray-400" : "text-gray-500"}`}>Assessor:</span>
@@ -361,23 +376,25 @@ export const IndependentAssessorModal: React.FC<IndependentAssessorModalProps> =
                           </div>
                         </div>
 
-                        {/* Status badge */}
-                        <div className="flex items-center gap-1">
-                          {isAgreed ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                              <CheckCircle2 size={12} /> Agreed
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20">
-                              <AlertTriangle size={12} /> Adjusted
-                            </span>
-                          )}
-                        </div>
+                        {/* Status badge (shown only after submission to preserve blinding) */}
+                        {hasSubmitted && (
+                          <div className="flex items-center gap-1">
+                            {isAgreed ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
+                                <CheckCircle2 size={12} /> Agreed
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20">
+                                <AlertTriangle size={12} /> Adjusted
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
 
-                    {/* Assessor note input for disputes or justification */}
-                    {(!isAgreed || item.notes) && (
+                    {/* Assessor note input */}
+                    {((hasSubmitted && !isAgreed) || item.notes) && (
                       <div className="mt-3 pt-3 border-t border-white/5 flex flex-col gap-1.5">
                         <label className={`text-[11px] ${isDark ? "text-gray-400" : "text-gray-500"}`}>
                           Assessor Justification & Evidence Note:
@@ -477,8 +494,10 @@ export const IndependentAssessorModal: React.FC<IndependentAssessorModalProps> =
         {/* Modal Footer */}
         <div className={`p-4 border-t flex items-center justify-between gap-4 ${isDark ? "border-white/10 bg-black/40" : "border-gray-200 bg-gray-50"}`}>
           <div className="flex items-center gap-2 text-xs text-gray-400">
-            <span>Agreement:</span>
-            <span className="font-bold text-emerald-400">{agreementRate}%</span>
+            <span>{hasSubmitted ? "Agreement:" : "Progress:"}</span>
+            <span className="font-bold text-emerald-400">
+              {hasSubmitted ? `${agreementRate}%` : `${scoredReviews.length}/${reviews.length} scored`}
+            </span>
           </div>
 
           <div className="flex items-center gap-2">

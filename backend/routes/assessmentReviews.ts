@@ -7,6 +7,99 @@ import User from '../models/User.js';
 
 const router = Router();
 
+export interface AgreementMetrics {
+  agreementRate: number;
+  scoreDelta: number;
+  cohensKappa: number;
+  weightedKappaLinear: number;
+  weightedKappaQuadratic: number;
+  validCount: number;
+}
+
+/**
+ * Compute percentage agreement, score delta, unweighted Cohen's kappa,
+ * and linear/quadratic weighted kappa over 0/1/2 ordinal scores.
+ * Pairs with missing (null/undefined/NaN/out-of-range) ratings are excluded.
+ */
+export function calculateAgreementMetrics(
+  criterionReviews: Array<{ automatedScore?: number | null; assessorScore?: number | null }>
+): AgreementMetrics {
+  const valid = criterionReviews.filter((c) => {
+    const a = c.automatedScore;
+    const b = c.assessorScore;
+    return (
+      typeof a === 'number' && Number.isFinite(a) && a >= 0 && a <= 2 &&
+      typeof b === 'number' && Number.isFinite(b) && b >= 0 && b <= 2
+    );
+  }) as Array<{ automatedScore: number; assessorScore: number }>;
+
+  const n = valid.length;
+  if (n === 0) {
+    return {
+      agreementRate: 0,
+      scoreDelta: 0,
+      cohensKappa: 0,
+      weightedKappaLinear: 0,
+      weightedKappaQuadratic: 0,
+      validCount: 0,
+    };
+  }
+
+  let matching = 0;
+  let totalAuto = 0;
+  let totalAssessor = 0;
+  const countsA = [0, 0, 0];
+  const countsB = [0, 0, 0];
+  let poLinear = 0;
+  let poQuad = 0;
+
+  for (const c of valid) {
+    const a = Math.round(c.automatedScore);
+    const b = Math.round(c.assessorScore);
+    if (a === b) matching++;
+    totalAuto += a;
+    totalAssessor += b;
+    countsA[a]++;
+    countsB[b]++;
+    const diff = Math.abs(a - b);
+    poLinear += 1 - diff / 2;
+    poQuad += 1 - (diff * diff) / 4;
+  }
+
+  const po = matching / n;
+  poLinear /= n;
+  poQuad /= n;
+
+  let pe = 0;
+  let peLinear = 0;
+  let peQuad = 0;
+  const nSq = n * n;
+  for (let i = 0; i <= 2; i++) {
+    for (let j = 0; j <= 2; j++) {
+      const pExpected = (countsA[i] * countsB[j]) / nSq;
+      const diff = Math.abs(i - j);
+      if (i === j) pe += pExpected;
+      peLinear += pExpected * (1 - diff / 2);
+      peQuad += pExpected * (1 - (diff * diff) / 4);
+    }
+  }
+
+  const kappa = (obs: number, exp: number) => {
+    const denom = 1 - exp;
+    if (denom === 0) return obs === 1 ? 1 : 0;
+    return Number(((obs - exp) / denom).toFixed(4));
+  };
+
+  return {
+    agreementRate: Math.round((matching / n) * 100),
+    scoreDelta: totalAssessor - totalAuto,
+    cohensKappa: kappa(po, pe),
+    weightedKappaLinear: kappa(poLinear, peLinear),
+    weightedKappaQuadratic: kappa(poQuad, peQuad),
+    validCount: n,
+  };
+}
+
 /**
  * 1. Submit or update an independent assessment review for an evaluation.
  * Requires assessor or admin role.
@@ -31,38 +124,35 @@ router.post('/:evaluationId', requireAuth, requireAssessorOrAdmin, async (req: a
     const assessor = await User.findById(req.user.id);
     const assessorName = assessor?.name || req.user.name || 'Independent Assessor';
 
-    // Process criteria and calculate agreement metrics
-    let matchingCount = 0;
-    let totalAssessorScore = 0;
-    let totalAutomatedScore = 0;
+    // Process criteria (exclude missing assessor ratings from agreement metrics)
+    const processedReviews: CriterionReviewItem[] = criterionReviews
+      .filter((item: any) => item.assessorScore !== null && item.assessorScore !== undefined && Number.isFinite(Number(item.assessorScore)))
+      .map((item: any) => {
+        const autoScore = Number(item.automatedScore ?? 0);
+        const assScore = Number(item.assessorScore);
+        const isAgreed = autoScore === assScore;
 
-    const processedReviews: CriterionReviewItem[] = criterionReviews.map((item: any) => {
-      const autoScore = Number(item.automatedScore ?? 0);
-      const assScore = Number(item.assessorScore ?? autoScore);
-      const isAgreed = autoScore === assScore;
-      if (isAgreed) matchingCount++;
-      totalAssessorScore += assScore;
-      totalAutomatedScore += autoScore;
+        let critStatus: 'agreed' | 'adjusted' | 'flagged' = 'agreed';
+        if (!isAgreed) {
+          critStatus = item.status === 'flagged' ? 'flagged' : 'adjusted';
+        }
 
-      let critStatus: 'agreed' | 'adjusted' | 'flagged' = 'agreed';
-      if (!isAgreed) {
-        critStatus = item.status === 'flagged' ? 'flagged' : 'adjusted';
-      }
+        return {
+          criterionId: String(item.criterionId),
+          domain: item.domain || item.criterionId?.split('.')[0] || undefined,
+          automatedScore: autoScore,
+          assessorScore: assScore,
+          agreement: isAgreed,
+          status: critStatus,
+          notes: item.notes || '',
+          evidenceNotes: item.evidenceNotes || '',
+        };
+      });
 
-      return {
-        criterionId: String(item.criterionId),
-        domain: item.domain || item.criterionId?.split('.')[0] || undefined,
-        automatedScore: autoScore,
-        assessorScore: assScore,
-        agreement: isAgreed,
-        status: critStatus,
-        notes: item.notes || '',
-        evidenceNotes: item.evidenceNotes || '',
-      };
-    });
-
-    const totalCriteria = processedReviews.length || 1;
-    const agreementRate = Math.round((matchingCount / totalCriteria) * 100);
+    const metrics = calculateAgreementMetrics(processedReviews);
+    const totalAssessorScore = processedReviews.reduce((sum, r) => sum + r.assessorScore, 0);
+    const totalAutomatedScore = processedReviews.reduce((sum, r) => sum + r.automatedScore, 0);
+    const agreementRate = metrics.agreementRate;
     const scoreDelta = totalAssessorScore - (evaluation.totalScore ?? totalAutomatedScore);
 
     let review = await AssessmentReview.findOne({
@@ -104,8 +194,8 @@ router.post('/:evaluationId', requireAuth, requireAssessorOrAdmin, async (req: a
 
     await review.save();
 
-    logger.info(`[AssessmentReview] Saved review for evaluation ${evaluation._id} by assessor ${req.user.id} (Agreement: ${agreementRate}%)`);
-    return res.status(200).json({ ok: true, review });
+    logger.info(`[AssessmentReview] Saved review for evaluation ${evaluation._id} by assessor ${req.user.id} (Agreement: ${agreementRate}%, Weighted Kappa Linear: ${metrics.weightedKappaLinear})`);
+    return res.status(200).json({ ok: true, review, agreementMetrics: metrics });
   } catch (error: any) {
     logger.logError(error, { context: 'Submit Assessment Review' });
     return res.status(500).json({ error: 'SERVER_ERROR', message: 'Failed to save assessment review' });
@@ -167,11 +257,28 @@ router.get('/stats/agreement', requireAuth, async (_req: any, res: any) => {
 });
 
 /**
- * 3. List all reviews for a given evaluation ID.
+ * 3. List reviews for a given evaluation ID.
+ * Blinding rule: an assessor who has not yet submitted a non-draft review for this
+ * evaluation only sees their own draft/empty list, never other assessors' reviews.
  */
 router.get('/evaluation/:evaluationId', requireAuth, async (req: any, res: any) => {
   try {
     const { evaluationId } = req.params;
+    const isAdmin = req.user?.role === 'admin';
+    if (!isAdmin) {
+      const ownSubmitted = await AssessmentReview.exists({
+        evaluationId,
+        assessorId: String(req.user.id),
+        status: { $ne: 'draft' },
+      });
+      if (!ownSubmitted) {
+        const ownReviews = await AssessmentReview.find({
+          evaluationId,
+          assessorId: String(req.user.id),
+        }).sort({ createdAt: -1 });
+        return res.json({ reviews: ownReviews });
+      }
+    }
     const reviews = await AssessmentReview.find({ evaluationId }).sort({ createdAt: -1 });
     return res.json({ reviews });
   } catch (error: any) {

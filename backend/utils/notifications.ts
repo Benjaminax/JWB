@@ -205,9 +205,13 @@ class NotificationService {
     const restrictedFiles: Array<{ relativePath: string; reason: string; details: string }> = scanResult.restrictedFiles || [];
     const appStoreGaps = scanResult.appStoreReadiness?.gapAnalysis?.blocking || [];
 
-    // 1. Overall Scan Summary Notification
-    const scoreStatus = overallScore >= 80 ? 'Ready for Submission' : overallScore >= 60 ? 'Needs Compliance Work' : 'Non-Compliant';
-    const summaryType = overallScore >= 80 ? 'success' : overallScore >= 60 ? 'warning' : 'error';
+    // 1. Overall Scan Summary Notification (aligned with 90/70/50 readiness band thresholds)
+    const scoreStatus =
+      overallScore >= 90 ? 'Gold Readiness Band' :
+      overallScore >= 70 ? 'Silver Readiness Band' :
+      overallScore >= 50 ? 'Bronze Readiness Band' :
+      'Below Readiness Threshold';
+    const summaryType = overallScore >= 70 ? 'success' : overallScore >= 50 ? 'warning' : 'error';
     
     this.createNotification(
       userId,

@@ -384,8 +384,9 @@ async function fetchGitHubRepoMetadata(repoInput: string, githubToken?: string) 
 // uses AI to score and justify compliance criteria.
 router.post('/scan', requireAuth, async (req: Request, res: Response) => {
   const userId = String((req as any).user.id);
-  const body = (req.body && typeof req.body === 'object') ? req.body as { repo?: string; githubToken?: string; forceRescan?: boolean; bypassCache?: boolean } : {};
-  const { repo, githubToken, forceRescan, bypassCache } = body;
+  const body = (req.body && typeof req.body === 'object') ? req.body as { repo?: string; githubToken?: string; commitRef?: string; commit?: string; tag?: string; forceRescan?: boolean; bypassCache?: boolean } : {};
+  const { repo, githubToken, commitRef, commit, tag, forceRescan, bypassCache } = body;
+  const resolvedCommitRef = [commitRef, commit, tag].find((v) => typeof v === 'string' && v.trim())?.trim();
  
   // Better logging for debugging
   logger.info(`[GitHub scan] Request from user ${userId}: repo=${repo}, hasToken=${!!githubToken}, forceRescan=${!!(forceRescan || bypassCache)}`);
@@ -427,7 +428,7 @@ router.post('/scan', requireAuth, async (req: Request, res: Response) => {
     const tokenFingerprint = resolvedGithubToken
       ? crypto.createHash('sha256').update(resolvedGithubToken).digest('hex').slice(0, 12)
       : 'anon';
-    const cacheKey = crypto.createHash('sha256').update(`${userId}:${repo}:${tokenFingerprint}`).digest('hex');
+    const cacheKey = crypto.createHash('sha256').update(`${userId}:${repo}:${resolvedCommitRef || 'HEAD'}:${tokenFingerprint}`).digest('hex');
 
     const shouldBypassCache = Boolean(forceRescan || bypassCache);
 
@@ -448,6 +449,7 @@ router.post('/scan', requireAuth, async (req: Request, res: Response) => {
     const scanResult = await scanQueue.executeScan({
       repoInput: repo,
       githubToken: resolvedGithubToken,
+      commitRef: resolvedCommitRef,
       maxSizeMb: Number.isFinite(maxSizeMb) ? maxSizeMb : 500,
       userId,
     });
@@ -505,6 +507,9 @@ router.post('/scan', requireAuth, async (req: Request, res: Response) => {
         mobileRuntimeTests,
         filesScanned: scanResult.filesScanned,
         totalIssues: scanResult.totalIssues,
+        commitSha: scanResult.commitSha,
+        toolVersions: scanResult.toolVersions,
+        scanTimestamp: new Date(scanResult.scanTimestamp),
         fileIssues: scanResult.fileIssues,
         restrictedFiles: scanResult.restrictedFiles?.map(({ relativePath, reason, details }) => ({ relativePath, reason, details })) || [],
         completedAt: scanCompletedAt,
@@ -554,6 +559,9 @@ router.post('/scan', requireAuth, async (req: Request, res: Response) => {
       evaluationId,
       pdfReportUrl,
       completedAt: scanCompletedAt.toISOString(),
+      scanTimestamp: scanResult.scanTimestamp,
+      commitSha: scanResult.commitSha ?? null,
+      toolVersions: scanResult.toolVersions,
       repo: scanResult.repoName,
       workspacePath: scanResult.repoPath,
       overallScore: scanResult.overallScore,
@@ -844,6 +852,9 @@ router.get('/pdf/:id', requireAuth, async (req: Request, res: Response) => {
       completedAt: evaluation.completedAt || evaluation.createdAt,
       filesScanned: evaluation.filesScanned,
       totalIssues: evaluation.totalIssues,
+      commitSha: evaluation.commitSha,
+      toolVersions: evaluation.toolVersions,
+      scanTimestamp: evaluation.scanTimestamp || evaluation.completedAt || evaluation.createdAt,
       domainScores: evaluation.domainScores || [],
       fileIssues: evaluation.fileIssues || [],
       restrictedFiles: evaluation.restrictedFiles || [],

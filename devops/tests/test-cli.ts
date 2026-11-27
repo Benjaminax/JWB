@@ -110,7 +110,7 @@ async function runTests() {
     assert(outputContent.includes('certification='), 'GITHUB_OUTPUT contains certification');
     assert(outputContent.includes('total_issues='), 'GITHUB_OUTPUT contains total_issues');
     assert(outputContent.includes('report<<EOF_JWB_REPORT'), 'GITHUB_OUTPUT uses multiline report delimiter');
-    assert(summaryContent.includes('JWB CORE — Healthcare Compliance Scan'), 'GITHUB_STEP_SUMMARY has rendered Markdown report');
+    assert(summaryContent.includes('JWB CORE — Digital Health Static Readiness Report'), 'GITHUB_STEP_SUMMARY has rendered Markdown report');
 
   } finally {
     // Clean up temporary files

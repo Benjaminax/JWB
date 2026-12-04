@@ -12,7 +12,8 @@
     "dev:all": "concurrently \"npm run dev:frontend\" \"npm run dev:server\"",
     "test": "tsx devops/tests/run-all-tests.ts",
     "typecheck:backend": "tsc --noEmit --project devops/tsconfig.json",
-    "check": "npm run typecheck:backend && npm test && npm run build",
+    "typecheck:frontend": "tsc --noEmit --project frontend/tsconfig.json",
+    "check": "npm run typecheck:backend && npm run typecheck:frontend && npm test && npm run build",
     "measure:scan": "tsx devops/scripts/measure-scan-time.ts"
   },
   "dependencies": {

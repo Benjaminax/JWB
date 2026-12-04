@@ -10,17 +10,22 @@ export { getFileAST };
 const INCLUDE_EXTENSIONS = new Set([
   '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs',
   '.py', '.java', '.kt', '.kts',
-  '.swift', '.m', '.h',
+  '.swift', '.m', '.h', '.hpp', '.c', '.cpp', '.dart',
   '.go', '.rs', '.rb', '.php', '.cs',
-  '.json', '.yaml', '.yml', '.toml', '.xml',
+  '.json', '.jsonld', '.yaml', '.yml', '.toml', '.xml', '.cql',
   '.md', '.mdx', '.txt',
   '.sh', '.bash', '.zsh',
-  '.env', '.env.example', '.env.sample',
   '.gradle', '.podspec',
   '.xcprivacy', '.plist',
   '.sql', '.graphql', '.gql',
   '.html', '.css', '.scss', '.sass', '.less',
   '.dockerfile', 'dockerfile',
+]);
+
+/** Special filenames (no standard extension or dot-prefixed config files) to include */
+const SPECIAL_INCLUDE_FILES = new Set([
+  'dockerfile', 'makefile', 'gemfile', 'podfile', 'fastfile', 'appfile', 'procfile',
+  '.env', '.env.example', '.env.sample', '.gitignore', '.dockerignore', '.gitlab-ci.yml',
 ]);
 
 /** Directory names to skip entirely */
@@ -83,17 +88,16 @@ export interface WalkResult {
 
 function shouldSkipDir(name: string): boolean {
   const lower = name.toLowerCase();
+  if (lower === '.github') return false;
   return SKIP_DIRS.has(lower) || name.startsWith('.');
 }
 
 function shouldIncludeFile(name: string): boolean {
   if (SKIP_FILES.has(name)) return false;
+  const lower = name.toLowerCase();
+  if (SPECIAL_INCLUDE_FILES.has(lower)) return true;
   const ext = path.extname(name).toLowerCase();
-  // Include files with no extension only if name is special (Dockerfile, Makefile, etc.)
-  if (!ext) {
-    const noExtIncludes = new Set(['dockerfile', 'makefile', 'gemfile', 'podfile', 'fastfile', 'appfile', 'procfile']);
-    return noExtIncludes.has(name.toLowerCase());
-  }
+  if (!ext) return false;
   return INCLUDE_EXTENSIONS.has(ext);
 }
 
@@ -111,6 +115,7 @@ export async function walkRepo(rootPath: string, onProgress?: (msg: string) => v
 
     const entries = await fs.readdir(dirPath, { withFileTypes: true }).catch(() => null);
     if (!entries) return;
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
     for (const entry of entries) {
       if (files.length >= MAX_FILES) break;

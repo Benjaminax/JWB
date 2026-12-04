@@ -100,6 +100,18 @@ export function runWhoSmartEngine(files: WalkedFile[]): EngineRawResult {
         snippet: swCall?.snippet || pouchCall?.snippet || 'Client-side offline storage / service worker AST symbol',
         note: `Client-side offline storage or service-worker pattern detected via AST in ${file.relativePath}`,
       });
+    } else {
+      const basicOfflineImp = ast.hasImport(/@react-native-async-storage\/async-storage|react-offline|@react-native-community\/netinfo/i);
+      const basicOfflineCall = ast.findCalls(/navigator\.onLine|backgroundSync|offlineSync|syncQueue|WorkManager/i)[0];
+      const basicOfflineDecl = ast.findDeclarations(/OfflineQueue|SyncManager|OfflineStore/i)[0];
+      if (basicOfflineImp || basicOfflineCall || basicOfflineDecl) {
+        offlineEvidence.push({
+          file: file.relativePath,
+          line: basicOfflineCall?.line || basicOfflineDecl?.line || 1,
+          snippet: basicOfflineCall?.snippet || 'Basic client offline/sync indicator AST symbol',
+          note: `Basic client offline or background-sync indicator detected via AST in ${file.relativePath}`,
+        });
+      }
     }
 
     // ── D2.4: Adaptive Questionnaires (SDC) ──────────────────────────────────

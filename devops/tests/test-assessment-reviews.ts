@@ -1,7 +1,8 @@
 // Independent Assessor Review and Inter-Rater Reliability Validation
 // Run alone with: npx tsx devops/tests/test-assessment-reviews.ts
-export {};
+export { };
 process.env.NODE_ENV = 'test';
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'unit-test-secret-0123456789abcdef0123456789abcdef';
 
 let passed = 0;
 let total = 0;
@@ -87,8 +88,61 @@ assert(res3.scoreDelta === 2, 'score delta reflects net score shift (+2 pts)');
 
 // 3. Authorization & Middleware Contracts
 console.log('\n3. Assessor Role & Middleware Authorization:');
-const { requireAssessorOrAdmin } = await import('../../backend/middleware/auth.js');
+const jwt = (await import('jsonwebtoken')).default;
+const { authenticateToken, requireAdmin, requireAssessorOrAdmin } = await import('../../backend/middleware/auth.js');
 assert(typeof requireAssessorOrAdmin === 'function', 'requireAssessorOrAdmin middleware exists');
+
+function makeMockRes() {
+  const state = { statusCode: 200, body: null as any };
+  const res = {
+    status(code: number) { state.statusCode = code; return res; },
+    json(payload: any) { state.body = payload; return res; },
+  };
+  return { res, state };
+}
+
+{
+  const { res, state } = makeMockRes();
+  let nextCalled = false;
+  authenticateToken({ headers: {} }, res, () => { nextCalled = true; });
+  assert(!nextCalled && state.statusCode === 401, 'authenticateToken rejects missing token with 401');
+}
+{
+  const { res, state } = makeMockRes();
+  let nextCalled = false;
+  authenticateToken({ headers: { authorization: 'Bearer invalid.jwt.token' } }, res, () => { nextCalled = true; });
+  assert(!nextCalled && state.statusCode === 403, 'authenticateToken rejects invalid token with 403');
+}
+{
+  const token = jwt.sign({ id: 'u1', role: 'assessor' }, process.env.JWT_SECRET!, { expiresIn: '5m' });
+  const req: any = { headers: { authorization: `Bearer ${token}` } };
+  const { res } = makeMockRes();
+  let nextCalled = false;
+  authenticateToken(req, res, () => { nextCalled = true; });
+  assert(nextCalled && req.user?.id === 'u1', 'authenticateToken attaches user on valid JWT');
+}
+
+const origFindById = User.findById;
+try {
+  (User as any).findById = async (id: string) => ({ _id: id, role: id === 'admin-1' ? 'admin' : id === 'assessor-1' ? 'assessor' : 'user' });
+  const r1 = makeMockRes(); let n1 = false;
+  await requireAssessorOrAdmin({ user: { id: 'user-1' } }, r1.res, () => { n1 = true; });
+  assert(!n1 && r1.state.statusCode === 403, 'requireAssessorOrAdmin rejects standard user with 403');
+
+  const r2 = makeMockRes(); let n2 = false;
+  await requireAssessorOrAdmin({ user: { id: 'assessor-1' } }, r2.res, () => { n2 = true; });
+  assert(n2, 'requireAssessorOrAdmin allows assessor role');
+
+  const r3 = makeMockRes(); let n3 = false;
+  await requireAdmin({ user: { id: 'assessor-1' } }, r3.res, () => { n3 = true; });
+  assert(!n3 && r3.state.statusCode === 403, 'requireAdmin rejects assessor role with 403');
+
+  const r4 = makeMockRes(); let n4 = false;
+  await requireAdmin({ user: { id: 'admin-1' } }, r4.res, () => { n4 = true; });
+  assert(n4, 'requireAdmin allows admin role');
+} finally {
+  (User as any).findById = origFindById;
+}
 
 // 4. Router Endpoints Existence
 console.log('\n4. Assessment Review Router Endpoints:');

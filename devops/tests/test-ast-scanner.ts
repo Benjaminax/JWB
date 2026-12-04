@@ -271,6 +271,43 @@ assert(questionnaireGuidelineScore === 0, 'D2.2 does not treat a generic Questio
 const genericQueueSmsScore = runAfricaReadinessEngine([genericQueueFile]).criteria?.find((criterion) => criterion.id === 'D5.2')?.score;
 assert(genericQueueSmsScore === 0, 'D5.2 does not treat generic messaging infrastructure as USSD/SMS fallback');
 
+const basicOfflineFile = makeNegativeControlFile('src/syncQueue.ts', `export class OfflineQueue { check() { return navigator.onLine; } }`);
+const basicOfflineScore = runWhoSmartEngine([basicOfflineFile]).criteria?.find((criterion) => criterion.id === 'D2.3')?.score;
+assert(basicOfflineScore === 1, 'D2.3 awards intermediate score 1 for non-SW/PouchDB client offline indicators');
+
+// ── 5b. Testing walkRepo coverage (.cql, .github, dotfiles, sorted order) ────
+const fs = await import('fs/promises');
+const os = await import('os');
+const path = await import('path');
+const { walkRepo } = await import('../../backend/scanner/fileWalker.js');
+const tmpWalkDir = await fs.mkdtemp(path.join(os.tmpdir(), 'jwb-walker-test-'));
+try {
+  await fs.mkdir(path.join(tmpWalkDir, '.github', 'workflows'), { recursive: true });
+  await fs.mkdir(path.join(tmpWalkDir, '.git'), { recursive: true });
+  await fs.mkdir(path.join(tmpWalkDir, 'cql'), { recursive: true });
+  await fs.mkdir(path.join(tmpWalkDir, 'src'), { recursive: true });
+  await fs.writeFile(path.join(tmpWalkDir, '.github', 'workflows', 'ci.yml'), 'name: CI\non: [push]\n');
+  await fs.writeFile(path.join(tmpWalkDir, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+  await fs.writeFile(path.join(tmpWalkDir, '.gitignore'), 'node_modules/\n.env\n');
+  await fs.writeFile(path.join(tmpWalkDir, '.env.example'), 'JWT_SECRET=placeholder\n');
+  await fs.writeFile(path.join(tmpWalkDir, 'cql', 'anc.cql'), "library ANC version '1.0.0'\n");
+  await fs.writeFile(path.join(tmpWalkDir, 'src', 'z.ts'), 'export const z = 1;\n');
+  await fs.writeFile(path.join(tmpWalkDir, 'src', 'a.ts'), 'export const a = 1;\n');
+
+  const walked = await walkRepo(tmpWalkDir);
+  const relPaths = walked.files.map((f) => f.relativePath);
+  assert(relPaths.includes('cql/anc.cql'), 'walkRepo collects .cql files');
+  assert(relPaths.includes('.github/workflows/ci.yml'), 'walkRepo collects .github/workflows CI files');
+  assert(relPaths.includes('.gitignore') && relPaths.includes('.env.example'), 'walkRepo collects .gitignore and .env.example');
+  assert(!relPaths.some((p) => p.startsWith('.git/')), 'walkRepo continues to skip .git');
+  assert(relPaths.indexOf('src/a.ts') < relPaths.indexOf('src/z.ts'), 'walkRepo sorts entries deterministically');
+  assert(runWhoSmartEngine(walked.files).criteria?.find((c) => c.id === 'D2.1')?.score === 2, 'Walked .cql file enables D2.1 score 2');
+  assert(runAfricaReadinessEngine(walked.files).criteria?.find((c) => c.id === 'D5.3')?.score === 1, 'Walked .github/workflows enables D5.3 score 1');
+  assert(runD4Engine(walked.files).criteria?.find((c) => c.id === 'D4.5')?.score === 1, 'Walked .gitignore/.env.example enables D4.5 score 1');
+} finally {
+  await fs.rm(tmpWalkDir, { recursive: true, force: true });
+}
+
 // ── 6. Testing Bearer HIPAA & Privacy Data-Flow Scanner ───────────────────────
 console.log('\n6. Testing Bearer HIPAA Data-Flow & Privacy Analysis:');
 const bearerCleanResult = await runBearerEngine('/mock/clean', mockFiles);

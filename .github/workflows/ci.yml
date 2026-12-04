@@ -38,6 +38,9 @@ jobs:
       - name: Typecheck backend
         run: npm run typecheck:backend
 
+      - name: Typecheck frontend
+        run: npm run typecheck:frontend
+
       - name: Scanner tests (AST, benchmark corpus, worker queue)
         run: npm test
 

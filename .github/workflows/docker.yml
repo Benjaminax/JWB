@@ -55,7 +55,7 @@ jobs:
 
       - name: Image metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           # Image names must be lowercase; the repo owner/name may not be.
           images: ${{ env.REGISTRY }}/${{ github.repository }}-${{ matrix.target }}
